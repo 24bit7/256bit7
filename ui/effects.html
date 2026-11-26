@@ -117,7 +117,7 @@ if (!PHOTOS.length) document.body.classList.add('live');
 const body = document.body, stage = document.getElementById('stage'), table = document.getElementById('table');
 const backdrop = document.getElementById('backdrop'), caption = document.getElementById('caption');
 const bar = document.getElementById('bar'), help = document.getElementById('help');
-let fx = 'fade', idx = -1, timer = null, paused = false, current = null, prints = [], printsDropped = 0;
+let fx = 'fade', idx = -1, timer = null, paused = false, current = null, prints = [];
 let useBackdrop = true, useCaption = true;
 
 const fmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -131,7 +131,7 @@ function applyFx(name, keep) {
   body.className = name + (live.on ? ' live' : '');
   document.querySelectorAll('#bar [data-fx]').forEach(b => b.classList.toggle('active', b.dataset.fx === name));
   if (!keep) { stage.innerHTML = ''; current = null; }
-  table.innerHTML = ''; prints = []; printsDropped = 0;
+  table.innerHTML = ''; prints = [];
   backdrop.classList.toggle('on', useBackdrop && name !== 'prints');
 }
 
@@ -215,20 +215,66 @@ function dropPrint(p) {
   table.appendChild(d);
   img.onload = () => {
     const w = d.offsetWidth, h = d.offsetHeight;
-    // The first print lands near the middle of the table and the next ones spread
-    // out from it, rather than landing anywhere with a gap in the middle.
-    const k = printsDropped++;
-    const reach = Math.min(1, 0.15 + k * 0.17);
-    const r = Math.sqrt(Math.random()) * reach, a = Math.random() * Math.PI * 2;
-    d.style.left = window.innerWidth / 2 + r * Math.cos(a) * window.innerWidth * 0.46 - w / 2 + 'px';
-    d.style.top = window.innerHeight / 2 + r * Math.sin(a) * window.innerHeight * 0.44 - h / 2 + 'px';
-    // keep the whole print on the table
-    d.style.left = Math.max(10, Math.min(window.innerWidth - w - 10, parseFloat(d.style.left))) + 'px';
-    d.style.top = Math.max(10, Math.min(window.innerHeight - h - 10, parseFloat(d.style.top))) + 'px';
+    const spot = placePrint(w, h);
+    d.style.left = spot.l + 'px';
+    d.style.top = spot.t + 'px';
+    d.rect = { l: spot.l, t: spot.t, r: spot.l + w, b: spot.t + h };
     requestAnimationFrame(() => d.classList.add('in'));
   };
   prints.push(d);
-  while (prints.length > 7) { const g = prints.shift(); g.classList.add('gone'); setTimeout(() => g.remove(), 1300); }
+  while (prints.length > MAX_PRINTS) { const g = prints.shift(); g.classList.add('gone'); setTimeout(() => g.remove(), 1300); }
+}
+
+// Where a print lands (Ben, 26 Nov 2026). The first goes near the middle. Until
+// the table is about eighty per cent covered, each new one nestles up to the
+// pile, overlapping no print by more than fifteen per cent. After that, anywhere,
+// except never on top of the two newest. Eighty candidates, best one wins.
+const MAX_PRINTS = 30, NESTLE_OVERLAP = 0.15, FULL_AT = 0.8;
+function area(r) { return (r.r - r.l) * (r.b - r.t); }
+function overlapOf(a, b) {
+  const w = Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)), h = Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
+  return w * h;
+}
+function gapOf(a, b) {
+  const dx = Math.max(0, Math.max(b.l - a.r, a.l - b.r)), dy = Math.max(0, Math.max(b.t - a.b, a.t - b.b));
+  return Math.hypot(dx, dy);
+}
+function coverage(rects) {
+  const cols = 48, rows = 27, W = window.innerWidth, H = window.innerHeight;
+  let hit = 0;
+  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+    const x = (i + 0.5) * W / cols, y = (j + 0.5) * H / rows;
+    if (rects.some(r => x >= r.l && x <= r.r && y >= r.t && y <= r.b)) hit++;
+  }
+  return hit / (cols * rows);
+}
+function placePrint(w, h) {
+  const W = window.innerWidth, H = window.innerHeight, m = 10;
+  const rects = prints.filter(p => p.rect).map(p => p.rect);
+  const clamp = (l, t) => ({ l: Math.max(m, Math.min(W - w - m, l)), t: Math.max(m, Math.min(H - h - m, t)) });
+  if (!rects.length) return clamp((W - w) / 2 + rnd(-0.08, 0.08) * W, (H - h) / 2 + rnd(-0.08, 0.08) * H);
+  const full = coverage(rects) >= FULL_AT;
+  const newest = rects.slice(-2);
+  let best = null, bestScore = Infinity;
+  for (let i = 0; i < 80; i++) {
+    const c = clamp(m + Math.random() * (W - w - 2 * m), m + Math.random() * (H - h - 2 * m));
+    const rect = { l: c.l, t: c.t, r: c.l + w, b: c.t + h };
+    let score;
+    if (!full) {
+      let worst = 0, nearest = Infinity;
+      for (const r of rects) {
+        worst = Math.max(worst, overlapOf(rect, r) / Math.min(area(rect), area(r)));
+        nearest = Math.min(nearest, gapOf(rect, r));
+      }
+      score = (worst > NESTLE_OVERLAP ? 1000 + worst : 0) + nearest;
+    } else {
+      let onNewest = 0;
+      for (const r of newest) onNewest = Math.max(onNewest, overlapOf(rect, r) / area(r));
+      score = (onNewest > 0.02 ? 1000 + onNewest : 0) + Math.random();
+    }
+    if (score < bestScore) { bestScore = score; best = c; }
+  }
+  return best;
 }
 
 function schedule() {

@@ -167,9 +167,12 @@ class Library:
         self.box = box
         self._now = now or (lambda: datetime.now())
         # The show's feeder uses the Library on its own thread, and a refresh may run
-        # on a second connection meanwhile: WAL lets them share, and each writer
-        # waits rather than failing.
-        self.db = sqlite3.connect(self.db_path, timeout=60, check_same_thread=False)
+        # on a second connection meanwhile. WAL lets them share, and every write
+        # starts with BEGIN IMMEDIATE so a writer takes the lock up front and waits
+        # its turn (26 Nov 2026: a deferred write that began as a read and found the
+        # index changed under it failed at once with "database is locked", and the
+        # show stopped after five photos while a refresh ran).
+        self.db = sqlite3.connect(self.db_path, timeout=60, check_same_thread=False, isolation_level=None)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
@@ -177,12 +180,25 @@ class Library:
 
     # -- the index --------------------------------------------------------
 
+    def _begin(self):
+        if not self.db.in_transaction:
+            self.db.execute("BEGIN IMMEDIATE")
+
+    def _commit(self):
+        if self.db.in_transaction:
+            self.db.execute("COMMIT")
+
+    def _rollback(self):
+        if self.db.in_transaction:
+            self.db.execute("ROLLBACK")
+
     def _migrate(self):
         """Columns added since an index was first made."""
         have = {r[1] for r in self.db.execute("PRAGMA table_info(photos)")}
         if "faces" not in have:
+            self._begin()
             self.db.execute("ALTER TABLE photos ADD COLUMN faces INTEGER DEFAULT 0")
-            self.db.commit()
+            self._commit()
 
     def refresh(self, amazon, progress=None, label_progress=None):
         """Walk Amazon and bring the index up to date. Returns (seen, new, gone).
@@ -191,9 +207,18 @@ class Library:
         follows the group searches that give each photo its tags and faces."""
         stamp = self._now().isoformat(timespec="seconds")
         seen = new = 0
+        try:
+            return self._refresh(amazon, progress, label_progress, stamp)
+        except BaseException:
+            self._rollback()
+            raise
+
+    def _refresh(self, amazon, progress, label_progress, stamp):
+        seen = new = 0
         for node in amazon.walk("type:(PHOTOS)", context="all", progress=progress):
             row = node_to_row(node)
             seen += 1
+            self._begin()  # a short transaction per page: the show may be waiting to write
             cur = self.db.execute("SELECT id FROM photos WHERE id = ?", (row["id"],)).fetchone()
             if cur is None:
                 new += 1
@@ -207,13 +232,13 @@ class Library:
                     " width=:width, height=:height, people=:people, tags=:tags, place=:place, last_seen=:stamp, gone=0, faces=0 WHERE id=:id",
                     row | {"stamp": stamp})
             if seen % 200 == 0:
-                self.db.commit()
-            if seen % 200 == 0:
-                self.db.commit()
+                self._commit()
+        self._commit()
         self._label(amazon, label_progress)
+        self._begin()
         gone = self.db.execute("UPDATE photos SET gone=1 WHERE last_seen < ? AND gone=0", (stamp,)).rowcount
         self.db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('refreshed', ?)", (stamp,))
-        self.db.commit()
+        self._commit()
         return seen, new, gone
 
     def _label(self, amazon, progress=None):
@@ -244,6 +269,7 @@ class Library:
         faces |= set(found["people"])
         done = 0
         for pid in set(found["tags"]) | set(found["people"]) | faces:
+            self._begin()
             cur = self.db.execute("SELECT tags, people FROM photos WHERE id = ?", (pid,)).fetchone()
             if cur is None:
                 continue
@@ -253,9 +279,8 @@ class Library:
                             (json.dumps(tags), json.dumps(people), int(pid in faces or bool(people)), pid))
             done += 1
             if done % 200 == 0:
-                self.db.commit()  # the show may be waiting to mark a photo shown
-        self.db.commit()
-        self.db.commit()
+                self._commit()  # the show may be waiting to mark a photo shown
+        self._commit()
 
     def refreshed(self):
         row = self.db.execute("SELECT value FROM meta WHERE key='refreshed'").fetchone()
@@ -312,9 +337,10 @@ class Library:
         return (fresh + stale)[:n]
 
     def mark_shown(self, photo):
+        self._begin()
         self.db.execute("UPDATE photos SET last_shown=?, shown=shown+1 WHERE id=?",
                         (self._now().isoformat(timespec="seconds"), photo.id))
-        self.db.commit()
+        self._commit()
 
     # -- the cache --------------------------------------------------------
 
@@ -327,8 +353,9 @@ class Library:
         if not p.exists():
             data = amazon.thumbnail(photo.id, photo.owner, self.box)
             p.write_bytes(data)
+            self._begin()
             self.db.execute("UPDATE photos SET bytes=? WHERE id=?", (len(data), photo.id))
-            self.db.commit()
+            self._commit()
             self.trim(keep={photo.id})
         return p
 
@@ -340,6 +367,7 @@ class Library:
         total = self.cache_bytes()
         if total <= self.cap_bytes:
             return 0
+        self._begin()
         order = self.db.execute(
             "SELECT id, bytes FROM photos WHERE bytes > 0 ORDER BY last_shown IS NOT NULL, last_shown ASC, first_seen ASC").fetchall()
         dropped = 0
@@ -354,7 +382,7 @@ class Library:
                 f.unlink()
                 dropped += 1
             self.db.execute("UPDATE photos SET bytes=0 WHERE id=?", (r["id"],))
-        self.db.commit()
+        self._commit()
         return dropped
 
     def close(self):

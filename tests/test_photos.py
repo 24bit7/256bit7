@@ -244,3 +244,44 @@ def test_trim_never_drops_the_photo_just_fetched(lib):
 def test_node_to_row_copes_with_missing_fields():
     row = node_to_row({"id": "x", "contentProperties": {}})
     assert row["taken"] is None and row["width"] == 0 and json.loads(row["people"]) == []
+
+
+def test_no_call_leaves_a_transaction_open(lib):
+    am = FakeAmazon([node(i) for i in range(3)])
+    lib.refresh(am)
+    assert not lib.db.in_transaction
+    p = lib.pick(1)[0]
+    lib.path(p, am)
+    lib.mark_shown(p)
+    lib.trim()
+    lib.all(); lib.people(); lib.tags(); lib.with_faces(); lib.refreshed()
+    assert not lib.db.in_transaction
+
+
+def test_a_writer_waits_for_another_instead_of_failing(lib):
+    """The show marks a photo shown while a refresh on another connection is mid-write."""
+    import sqlite3
+    import threading
+    import time
+    lib.refresh(FakeAmazon([node(1)]))
+    other = sqlite3.connect(lib.db_path, isolation_level=None, check_same_thread=False)
+    other.execute("BEGIN IMMEDIATE")
+    other.execute("UPDATE photos SET shown=shown+1")
+    threading.Timer(0.5, lambda: other.execute("COMMIT")).start()
+    t0 = time.time()
+    lib.mark_shown(lib.all()[0])  # waits for the other writer rather than raising
+    assert time.time() - t0 >= 0.4
+    assert lib.all()[0].last_shown
+    other.close()
+
+
+def test_a_write_after_a_read_survives_another_connection_committing_in_between(lib):
+    """SQLite's snapshot conflict: read, someone else commits, then write. It must not fail at once."""
+    import sqlite3
+    lib.refresh(FakeAmazon([node(1), node(2)]))
+    photos = lib.all()
+    other = sqlite3.connect(lib.db_path, isolation_level=None)
+    other.execute("UPDATE photos SET shown=shown+5")
+    other.close()
+    lib.mark_shown(photos[0])
+    assert lib.all()[0].last_shown
