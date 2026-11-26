@@ -285,3 +285,11 @@ def test_a_write_after_a_read_survives_another_connection_committing_in_between(
     other.close()
     lib.mark_shown(photos[0])
     assert lib.all()[0].last_shown
+
+
+def test_androids_binned_photos_never_show(lib):
+    am = FakeAmazon([node(1), node(2)])
+    am.nodes[1]["name"] = ".trashed-1715248310-PXL_20230911.jpg"
+    lib.refresh(am)
+    assert [p.id for p in lib.all()] == ["node0001"]
+    assert lib.count() == 1 and [p.id for p in lib.pick(5)] == ["node0001"]

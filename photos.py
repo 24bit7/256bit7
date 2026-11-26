@@ -290,7 +290,9 @@ class Library:
         return len(self.all(rule))
 
     def all(self, rule=None):
-        rows = self.db.execute("SELECT * FROM photos WHERE gone=0").fetchall()
+        # Android keeps a deleted photo in its bin for a month as .trashed-<stamp>-<name>,
+        # and Amazon's app uploads the bin too (found 26 Nov 2026). Never show those.
+        rows = self.db.execute("SELECT * FROM photos WHERE gone=0 AND name NOT LIKE '.trashed-%'").fetchall()
         photos = [self._photo(r) for r in rows]
         if rule:
             photos = [p for p in photos if rule.matches(p)]
