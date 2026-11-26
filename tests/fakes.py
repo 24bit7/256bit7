@@ -7,18 +7,20 @@ import httpx
 OWNER = "AOWNER1"
 
 
-def node(i, taken="2024-06-01T12:00:00.000Z", w=4000, h=3000, people=(), tags=(), owner=OWNER, inline=True):
+def node(i, taken="2024-06-01T12:00:00.000Z", w=4000, h=3000, people=(), tags=(), owner=OWNER, inline=True, unnamed=()):
     """One node as Amazon's search returns it. The real thing carries no people or
     tags on the node (inline=False); they only show through the search filters,
     which FakeAmazon answers from `_groups`. inline=True also writes them onto the
-    node, for the tests of the defensive inline reading."""
+    node, for the tests of the defensive inline reading. A named person is a
+    cluster id (here cl_<name>) with the name alongside, as Amazon has it; an
+    `unnamed` face group is a bare cluster id."""
     n = {
         "id": f"node{i:04d}", "ownerId": owner, "name": f"PXL_{i:04d}.jpg", "kind": "FILE",
         "contentProperties": {
             "contentDate": taken, "contentType": "image/jpeg", "extension": "jpg", "size": 1234,
             "image": {"dateTime": taken, "width": w, "height": h},
         },
-        "_groups": {"things": list(tags), "clusterId": list(people)},
+        "_groups": {"things": list(tags), "people": {f"cl_{p}": p for p in people}, "clusterId": list(unnamed)},
     }
     if inline:
         n["people"] = [{"name": p} for p in people]
@@ -66,14 +68,18 @@ class FakeAmazon:
         return self.thumb_bytes
 
     def groups(self):
-        """What Amazon has grouped, counted from the nodes: {things: [{match, count}], clusterId: [...]}."""
-        out = {}
+        """What Amazon has grouped, counted from the nodes, in Amazon's shape:
+        {things: [{match, count}], people: [{match: id, count, searchData: {clusterName}}], clusterId: [...]}."""
+        out, names = {}, {}
         for n in self.nodes:
             for field, values in n.get("_groups", {}).items():
                 for v in values:
                     out.setdefault(field, {})
                     out[field][v] = out[field].get(v, 0) + 1
-        return {field: [{"match": m, "count": c} for m, c in sorted(counts.items(), key=lambda kv: -kv[1])]
+                    if isinstance(values, dict):
+                        names[v] = values[v]
+        return {field: [{"match": m, "count": c, "searchData": {"clusterName": names[m]} if m in names else {}}
+                        for m, c in sorted(counts.items(), key=lambda kv: -kv[1])]
                 for field, counts in out.items()}
 
     def save_cookies(self):

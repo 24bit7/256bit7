@@ -50,7 +50,22 @@ def test_tags_and_faces_come_from_amazons_group_searches(lib):
     assert by_id["node0002"].tags == ["food", "plant"] and by_id["node0002"].people == []
     assert by_id["node0003"].tags == [] and by_id["node0003"].people == []
     assert lib.tags() == [("plant", 2), ("food", 1)]
-    assert steps == [("things", "plant", 1, 3), ("things", "food", 2, 3), ("clusterId", "cluster1", 3, 3)]
+    assert steps == [("things", "plant", 1, 3), ("things", "food", 2, 3), ("people", "cluster1", 3, 3)]
+
+
+def test_named_people_are_indexed_by_name_and_unnamed_groups_not_at_all(lib):
+    """Amazon's `people` are the groups Ben has named, a cluster id with the name alongside;
+    `clusterId` holds the unnamed ones, codes nobody can ask the screensaver for."""
+    am = FakeAmazon([
+        node(1, people=["Evie"], unnamed=["Bzq1"], inline=False),
+        node(2, unnamed=["Bzq1", "Cxy2"], inline=False),
+    ])
+    lib.refresh(am)
+    by_id = {p.id: p for p in lib.all()}
+    assert by_id["node0001"].people == ["Evie"]
+    assert by_id["node0002"].people == []
+    assert lib.people() == [("Evie", 1)]
+    assert [p.id for p in lib.all(Rule(people=("evie",)))] == ["node0001"]
 
 
 def test_a_second_refresh_keeps_labels_without_doubling_them(lib):

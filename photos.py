@@ -185,20 +185,22 @@ class Library:
         """Give each photo its tags and faces.
 
         A node from Amazon's search carries neither: Amazon only answers them
-        through its search filters, things:(plant) and clusterId:(...), so each
-        group is walked in turn (26 Nov 2026: eighty five things and sixty face
-        groups, about a hundred and seventy five short requests). A face group is
-        kept by its cluster id until Amazon gives it a name. Anything a node did
+        through its search filters, things:(plant) and people:(<cluster id>), so
+        each group is walked in turn (26 Nov 2026: eighty five things and eleven
+        named people, about a hundred short requests). Only the face groups Ben
+        has named in Amazon Photos are indexed, under their names: the unnamed
+        ones (`clusterId`) are codes nobody can ask for. Anything a node did
         carry inline is kept too."""
         groups = amazon.groups()
         found = {"tags": {}, "people": {}}
-        jobs = [("things", x["match"], "tags") for x in groups.get("things", []) if isinstance(x, dict)]
-        jobs += [("clusterId", x["match"], "people") for x in groups.get("clusterId", []) if isinstance(x, dict)]
-        for i, (field, match, column) in enumerate(jobs, 1):
+        jobs = [("things", x["match"], x["match"], "tags") for x in groups.get("things", []) if isinstance(x, dict)]
+        jobs += [("people", x["match"], x.get("searchData", {}).get("clusterName") or x["match"], "people")
+                 for x in groups.get("people", []) if isinstance(x, dict)]
+        for i, (field, match, label, column) in enumerate(jobs, 1):
             if progress:
-                progress(field, match, i, len(jobs))
+                progress(field, label, i, len(jobs))
             for n in amazon.walk(f"type:(PHOTOS) AND {field}:({match})", context="all"):
-                found[column].setdefault(n["id"], set()).add(match)
+                found[column].setdefault(n["id"], set()).add(label)
         for pid in set(found["tags"]) | set(found["people"]):
             cur = self.db.execute("SELECT tags, people FROM photos WHERE id = ?", (pid,)).fetchone()
             if cur is None:
