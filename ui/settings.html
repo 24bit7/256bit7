@@ -54,6 +54,9 @@
   .note { color: var(--dim); font-size: 12px; margin: 6px 2px 0; }
   .live .sketch { display: none; }
   #msg { color: var(--accent); font-size: 12px; min-height: 1.4em; margin-top: 8px; }
+  .sub { display: none; padding-left: 28px; }
+  .sub.on { display: block; }
+  .sub .row input { width: 120px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: #1b1d22; color: var(--text); font: inherit; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; flex: none; }
   .seg button { border: 0; background: #1b1d22; color: var(--dim); font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer; }
   .seg button + button { border-left: 1px solid var(--line); }
@@ -78,6 +81,14 @@
       <div class="row"><span class="lbl">Hold each photo for</span><input class="num" id="hold" value="8" inputmode="numeric"> seconds</div>
       <div class="row pick" data-switch="backdrop"><span class="tick on">✓</span><span class="lbl">Blurred backdrop<small>Fills the screen behind a portrait or an odd shape.</small></span></div>
       <div class="row pick" data-switch="caption"><span class="tick on">✓</span><span class="lbl">Date in the corner<small>When the photo was taken, as "25 December 2023".</small></span></div>
+      <div class="row pick" data-switch="source"><span class="tick">✓</span><span class="lbl">Source<small>Whose account the photo came from, before the date: "Jo: 25 December 2023". Name them below.</small></span></div>
+      <div id="sources" class="sub"></div>
+    </div>
+
+    <h2>On This Day</h2>
+    <div class="card">
+      <div class="row pick" data-switch="on_this_day"><span class="tick">✓</span><span class="lbl">On This Day<small>Photos taken on today's date in earlier years, captioned "Three years ago today". They come round again when used up.</small></span></div>
+      <div class="row"><span class="lbl">Every</span><input class="num" id="otdEvery" value="7" inputmode="numeric"> photos, held for <input class="num" id="otdLinger" value="15" inputmode="numeric"> seconds</div>
     </div>
 
     <h2>Photos</h2>
@@ -122,7 +133,26 @@ document.querySelectorAll('#effects .pick').forEach(row => row.onclick = () => {
   if (isOn(row) && effects().length === 1) return;  // one effect at least
   setOn(row, !isOn(row));
 });
-document.querySelectorAll('[data-switch]').forEach(row => row.onclick = () => setOn(row, !isOn(row)));
+document.querySelectorAll('[data-switch]').forEach(row => row.onclick = () => { setOn(row, !isOn(row)); if (row.dataset.switch === 'source') showSources(); });
+let owners = [];
+function showSources() { $('#sources').classList.toggle('on', isOn($('[data-switch=source]'))); }
+function fillSources(settings, st) {
+  owners = (st && st.owners) || owners;
+  const box = $('#sources'); box.innerHTML = '';
+  if (!owners.length) { box.innerHTML = '<div class="row"><span class="lbl status">Refresh first, then the accounts show here.</span></div>'; return; }
+  for (const o of owners) {
+    const row = document.createElement('div'); row.className = 'row';
+    const who = o.me ? 'You' : 'Family member';
+    row.innerHTML = `<span class="lbl">${who}<small class="status">${fmt(o.count)} photos</small></span><input data-owner="${o.id}" placeholder="Name">`;
+    row.querySelector('input').value = (settings.sources || {})[o.id] || '';
+    box.appendChild(row);
+  }
+}
+function sourcesValue() {
+  const out = {};
+  document.querySelectorAll('#sources input').forEach(i => { if (i.value.trim()) out[i.dataset.owner] = i.value.trim(); });
+  return out;
+}
 document.querySelectorAll('#show button').forEach(b => b.onclick = () => setShow(b.dataset.show));
 function setShow(v) { document.querySelectorAll('#show button').forEach(b => b.classList.toggle('on', b.dataset.show === v)); }
 function getShow() { const b = $('#show button.on'); return b ? b.dataset.show : 'everything'; }
@@ -130,7 +160,9 @@ function getShow() { const b = $('#show button.on'); return b ? b.dataset.show :
 function values() {
   return { effects: effects(), hold: Number($('#hold').value) || 8,
            backdrop: isOn($('[data-switch=backdrop]')), caption: isOn($('[data-switch=caption]')),
-           show: getShow() };
+           show: getShow(), source: isOn($('[data-switch=source]')), sources: sourcesValue(),
+           on_this_day: isOn($('[data-switch=on_this_day]')), otd_every: Number($('#otdEvery').value) || 7,
+           otd_linger: Number($('#otdLinger').value) || 15 };
 }
 
 function fill(settings) {
@@ -138,7 +170,12 @@ function fill(settings) {
   $('#hold').value = settings.hold;
   setOn($('[data-switch=backdrop]'), settings.backdrop);
   setOn($('[data-switch=caption]'), settings.caption);
+  setOn($('[data-switch=source]'), !!settings.source);
+  setOn($('[data-switch=on_this_day]'), !!settings.on_this_day);
+  $('#otdEvery').value = settings.otd_every || 7;
+  $('#otdLinger').value = settings.otd_linger || 15;
   setShow(settings.show || 'everything');
+  showSources();
 }
 
 function fmt(n) { return n.toLocaleString('en-GB'); }
@@ -163,7 +200,7 @@ function showStatus(st) {
 function progress(text) { msg.textContent = 'Refreshing: ' + text; }
 function refreshed(st, text) {
   $('#refreshBtn').disabled = false;
-  if (st) { showStatus(st); msg.textContent = 'Refreshed: ' + text; }
+  if (st) { showStatus(st); fillSources(values(), st); msg.textContent = 'Refreshed: ' + text; }
   else msg.textContent = 'Refresh failed: ' + text;
 }
 async function signedIn(saved) {
@@ -178,6 +215,7 @@ async function startLive() {
   const r = await pywebview.api.load();
   fill(r.settings);
   showStatus(r.status);
+  fillSources(r.settings, r.status);
   $('#refreshBtn').onclick = () => { $('#refreshBtn').disabled = true; msg.textContent = 'Refreshing.'; pywebview.api.refresh(); };
   $('#signBtn').onclick = async () => {
     if (state && state.signed_in) { await pywebview.api.sign_out(); showStatus((await pywebview.api.load()).status); msg.textContent = 'Signed out.'; }

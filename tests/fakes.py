@@ -48,6 +48,8 @@ class FakeAmazon:
     def search(self, filters="type:(PHOTOS)", offset=0, limit=200, context="all", **extra):
         self.search_calls += 1
         hits = self.matching(filters)
+        if context == "customer":
+            hits = [n for n in hits if n.get("ownerId") == OWNER]
         return {"count": len(hits), "data": hits[offset:offset + limit], "aggregations": {}}
 
     def walk(self, filters="type:(PHOTOS)", context="all", progress=None):

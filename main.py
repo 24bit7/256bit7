@@ -2,10 +2,11 @@ r"""256bit7.scr: what Windows runs.
 
 Windows starts a screensaver with a switch: /s to run the show, /c (or /c:hwnd)
 to open its settings, /p hwnd to draw a preview in the little monitor in the
-Screen Saver Settings dialog. Double-clicking the file gives no switch at all,
-which Windows treats as settings. We run the show, open the settings, and skip
-the preview: drawing into Windows' thumbnail needs a window handle dance for a
-picture nobody looks at.
+Screen Saver Settings dialog. Double-clicking the file, or anything else that
+goes through the shell, runs it with /S whatever you meant; right-click >
+Configure is how a person reaches the settings. No switch at all means settings.
+We run the show, open the settings, and skip the preview: drawing into Windows'
+thumbnail needs a window handle dance for a picture nobody looks at.
 """
 import sys
 import time

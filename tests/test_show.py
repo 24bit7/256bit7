@@ -73,7 +73,7 @@ def test_api_gives_the_page_its_settings_and_an_empty_answer_when_nothing_is_rea
 def test_api_quit_calls_the_window(lib):
     api = Api(Feeder(lib, lambda: None), {})
     called = []
-    api.on_quit = lambda: called.append(True)
+    api._on_quit = lambda: called.append(True)
     api.quit()
     assert called == [True]
 
@@ -88,7 +88,7 @@ def test_refresh_is_due_after_a_day(lib):
 
 def test_the_page_has_its_live_hooks():
     html = show.PAGE.read_text(encoding="utf-8")
-    for needle in ("pywebviewready", "pywebview.api.next", "pywebview.api.settings", "pywebview.api.quit"):
+    for needle in ("pywebviewready", "pywebview.api.next", "pywebview.api.settings", "pywebview.api.quit", "years ago today", "last.linger"):
         assert needle in html
     assert "/*PHOTOS*/[]" in html  # the mock-up build still has its hook
 
@@ -162,3 +162,45 @@ def test_thumbnail_fails_fast_for_the_show():
     with pytest.raises(AmazonError):
         am.thumbnail("node0001", "AOWNER1")
     assert len(waits) == 2  # one retry, then give up
+
+
+def test_api_objects_keep_nothing_public_but_methods(lib):
+    """pywebview walks public attributes as nested APIs; a window or a feeder there is a recursion."""
+    import config
+    api = Api(Feeder(lib, lambda: None), {})
+    assert [a for a in vars(api) if not a.startswith("_")] == []
+    capi = config.ConfigApi({}, None)
+    assert [a for a in vars(capi) if not a.startswith("_")] == []
+
+
+def test_feeder_names_the_source(lib):
+    from fakes import OWNER
+    am = filled(lib)
+    item = Feeder(lib, lambda: am, names={OWNER: "Ben"}).one()
+    assert item["source"] == "Ben"
+    assert Feeder(lib, lambda: am).one()["source"] == ""
+
+
+def test_on_this_day_takes_every_nth_slot_with_its_own_linger(tmp_path):
+    from datetime import datetime
+    lib = Library(tmp_path / "db", tmp_path / "photos", now=lambda: datetime(2026, 11, 26, 20, 0))
+    am = FakeAmazon([node(i) for i in range(1, 7)] + [node(9, taken="2023-11-26T10:00:00.000Z")])
+    lib.refresh(am)
+    feeder = Feeder(lib, lambda: am, otd_every=3, otd_linger=20)
+    items = [feeder.one() for _ in range(6)]
+    slots = [n for n, i in enumerate(items) if i.get("years_ago")]
+    assert slots == [2, 5]  # the third and the sixth; the one photo comes round again
+    special = [items[n] for n in slots]
+    assert all(s["id"] == "node0009" and s["years_ago"] == 3 and s["linger"] == 20 for s in special)
+    assert all("linger" not in items[n] for n in range(6) if n not in slots)
+    lib.close()
+
+
+def test_on_this_day_off_or_empty_changes_nothing(tmp_path):
+    from datetime import datetime
+    lib = Library(tmp_path / "db", tmp_path / "photos", now=lambda: datetime(2026, 11, 26, 20, 0))
+    am = FakeAmazon([node(i) for i in range(1, 4)])
+    lib.refresh(am)
+    assert all("years_ago" not in Feeder(lib, lambda: am, otd_every=2, otd_linger=20).one() for _ in range(3))
+    assert all("years_ago" not in Feeder(lib, lambda: am).one() for _ in range(3))
+    lib.close()

@@ -9,7 +9,7 @@ Early days. What works today, from the command line:
 - Keep only a rolling hundred megabytes of screen-sized copies, about four hundred photos, so a small disk is fine and there's an hour of show if Amazon is down.
 - Pick photos at random, leaning away from ones shown lately, with rules by date, person and tag.
 - Run the show full screen: fade, slide, drift, and prints piling on a table, with a blurred backdrop and the date. Any key, click or real mouse move ends it.
-- A settings window: tick the effects you want (several shuffle), the hold time, backdrop and date, whether to show everything, only photos with people in them, or people and scenery, Refresh Now, Sign In and Out, Preview.
+- A settings window: tick the effects you want (several shuffle), the hold time, backdrop and date, whose account a photo came from before the date ("Jo: 25 December 2023"), On This Day (a photo from today's date in an earlier year every so many photos, held a little longer, "Three years ago today"), whether to show everything, only photos with people in them, or people and scenery, Refresh Now, Sign In and Out, Preview.
 
 Coming: rules such as Evie on her birthday and the family at Christmas, On This Day, and Alexa requests.
 
@@ -19,7 +19,7 @@ Amazon Photos has no public API, so 256bit7 talks to the same web endpoints the 
 
 ## Installing the screensaver
 
-`build.bat` makes `dist\256bit7.scr` (tests first, then PyInstaller). Put the file in a folder of your own, right-click it and choose Install, or pick 256bit7 in Windows' Screen Saver Settings. Its settings, index and cache live beside it in that folder. Double-click it, or press Settings in the Windows dialog, to sign in to Amazon Photos and choose your effects; the first sign-in indexes your library.
+`build.bat` makes `dist\256bit7.scr` (tests first, then PyInstaller). Put the file in a folder of your own, right-click it and choose Install, or pick 256bit7 in Windows' Screen Saver Settings. Its settings, index and cache live beside it in that folder. To sign in to Amazon Photos and choose your effects, right-click the file and choose Configure, or press Settings in the Windows dialog (double-clicking a .scr runs the screensaver, as Windows has always done); the first sign-in indexes your library.
 
 ## Trying it from the folder
 

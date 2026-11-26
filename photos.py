@@ -235,6 +235,10 @@ class Library:
                 self._commit()
         self._commit()
         self._label(amazon, label_progress)
+        try:
+            self.learn_me(amazon)
+        except Exception:
+            pass  # a nicety for the Source labels; never fails a refresh
         self._begin()
         gone = self.db.execute("UPDATE photos SET gone=1 WHERE last_seen < ? AND gone=0", (stamp,)).rowcount
         self.db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('refreshed', ?)", (stamp,))
@@ -281,6 +285,32 @@ class Library:
             if done % 200 == 0:
                 self._commit()  # the show may be waiting to mark a photo shown
         self._commit()
+
+    def on_this_day(self, rule=None, today=None):
+        """Photos taken on today's month and day in an earlier year, newest year first."""
+        today = today or self._now().date()
+        return [p for p in self.all(rule)
+                if p.date and p.date.month == today.month and p.date.day == today.day and p.date.year < today.year]
+
+    def owners(self):
+        """Whose account each photo came from: [(owner id, count)], most first."""
+        return [(r[0], r[1]) for r in self.db.execute(
+            "SELECT owner, count(*) FROM photos WHERE gone=0 GROUP BY owner ORDER BY count(*) DESC")]
+
+    def me(self):
+        """The signed-in account's owner id, once learn_me has asked Amazon; else None."""
+        row = self.db.execute("SELECT value FROM meta WHERE key='me'").fetchone()
+        return row["value"] if row else None
+
+    def learn_me(self, amazon):
+        """Ask Amazon for one of the account's own photos, to know which owner is you."""
+        page = amazon.search(limit=1, context="customer")
+        data = page.get("data") or []
+        if data and data[0].get("ownerId"):
+            self._begin()
+            self.db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('me', ?)", (data[0]["ownerId"],))
+            self._commit()
+        return self.me()
 
     def refreshed(self):
         row = self.db.execute("SELECT value FROM meta WHERE key='refreshed'").fetchone()

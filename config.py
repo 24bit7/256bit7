@@ -53,6 +53,7 @@ def status(lib, jar_path, cache_dir, now=None):
         "people": len(lib.people()),
         "with_faces": lib.with_faces(),
         "with_scenery": lib.count(Rule(faces=True, scenery=True)),
+        "owners": [{"id": o, "count": n, "me": o == lib.me()} for o, n in lib.owners()],
         "tags": len(lib.tags()),
         "refreshed": when(lib.refreshed(), now),
         "cache_mb": round(lib.cache_bytes() / 1_000_000),
@@ -72,25 +73,33 @@ class ConfigApi:
     """What the settings page can call."""
 
     def __init__(self, paths, log=None):
-        # paths: settings, db, photos, env, jar, ua, profile, signin_log, show_command (see paths.config_paths)
-        self.p = paths
-        self.log = log or (lambda msg: None)
-        self.window = None
-        self.signin_window = None
+        # paths: settings, db, photos, env, jar, ua, profile, signin_log, show_command (see paths.config_paths).
+        # Underscored: pywebview walks public attributes of a js_api object as nested APIs.
+        self._p = paths
+        self._log = log or (lambda msg: None)
+        self._window = None
+        self._signin_window = None
 
     def _lib(self):
-        return Library(self.p["db"], self.p["photos"])
+        return Library(self._p["db"], self._p["photos"])
 
     def load(self):
         lib = self._lib()
         try:
-            return {"settings": settings_mod.load(self.p["settings"]),
-                    "status": status(lib, self.p["jar"], self.p["photos"])}
+            if lib.me() is None and lib.count() and signed_in(self._p["jar"]):
+                try:  # one quick question to Amazon, so the Source rows can say which account is you
+                    from amazon import Amazon
+                    with Amazon.from_files(self._p["env"], self._p["jar"], ua_path=self._p["ua"]) as am:
+                        lib.learn_me(am)
+                except Exception as e:
+                    self._log(f"learn_me: {e}")
+            return {"settings": settings_mod.load(self._p["settings"]),
+                    "status": status(lib, self._p["jar"], self._p["photos"])}
         finally:
             lib.close()
 
     def save(self, values):
-        settings_mod.save(values, self.p["settings"])
+        settings_mod.save(values, self._p["settings"])
         return True
 
     def refresh(self):
@@ -99,17 +108,17 @@ class ConfigApi:
             lib = self._lib()
             try:
                 from amazon import Amazon
-                with Amazon.from_files(self.p["env"], self.p["jar"], ua_path=self.p["ua"]) as am:
+                with Amazon.from_files(self._p["env"], self._p["jar"], ua_path=self._p["ua"]) as am:
                     def progress(done, total):
                         self._js(f"progress('{done} of {total} photos')")
 
                     def labels(field, label, i, of):
                         self._js(f"progress('tags and people: {i} of {of}')")
                     seen, new, gone = lib.refresh(am, progress=progress, label_progress=labels)
-                self._js(f"refreshed({json.dumps(status(lib, self.p['jar'], self.p['photos']))}, "
+                self._js(f"refreshed({json.dumps(status(lib, self._p['jar'], self._p['photos']))}, "
                          f"'{new} new, {gone} gone.')")
             except Exception as e:
-                self.log(f"refresh failed: {e}")
+                self._log(f"refresh failed: {e}")
                 self._js(f"refreshed(null, {json.dumps(str(e))})")
             finally:
                 lib.close()
@@ -118,34 +127,34 @@ class ConfigApi:
 
     def sign_in(self):
         def done(saved):
-            self.signin_window = None
+            self._signin_window = None
             self._js(f"signedIn({json.dumps(saved)})")
-        self.signin_window = signin.open_window(self.p["jar"], self.p["ua"], log_path=self.p["signin_log"], on_done=done)
+        self._signin_window = signin.open_window(self._p["jar"], self._p["ua"], log_path=self._p["signin_log"], on_done=done)
         return True
 
     def sign_out(self):
-        sign_out(self.p["jar"], self.p["ua"])
+        sign_out(self._p["jar"], self._p["ua"])
         try:
-            self.window.clear_cookies()
+            self._window.clear_cookies()
         except Exception as e:
-            self.log(f"clear_cookies: {e}")
+            self._log(f"clear_cookies: {e}")
         return True
 
     def preview(self):
-        subprocess.Popen(self.p["show_command"])
+        subprocess.Popen(self._p["show_command"])
         return True
 
     def close(self):
-        if self.window:
-            self.window.destroy()
+        if self._window:
+            self._window.destroy()
         return True
 
     def _js(self, code):
-        if self.window:
+        if self._window:
             try:
-                self.window.evaluate_js(code)
+                self._window.evaluate_js(code)
             except Exception as e:
-                self.log(f"evaluate_js: {e}")
+                self._log(f"evaluate_js: {e}")
 
 
 def run(paths, log=None):
@@ -156,5 +165,5 @@ def run(paths, log=None):
     Path(paths["settings"]).parent.mkdir(parents=True, exist_ok=True)
     window = webview.create_window("256bit7 Settings", PAGE.resolve().as_uri(), js_api=api,
                                    width=600, height=760, resizable=False, background_color="#1b1d22")
-    api.window = window
+    api._window = window
     webview.start(private_mode=False, storage_path=str(paths["profile"]))

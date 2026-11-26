@@ -22,7 +22,7 @@ def test_refresh_indexes_every_page(lib):
     am = FakeAmazon([node(i) for i in range(450)])
     assert lib.refresh(am) == (450, 450, 0)
     assert lib.count() == 450
-    assert am.search_calls == 3
+    assert am.search_calls == 4  # three pages, and one question about which account is you
 
 
 def test_refresh_keeps_dates_sizes_people_and_tags(lib):
@@ -293,3 +293,23 @@ def test_androids_binned_photos_never_show(lib):
     lib.refresh(am)
     assert [p.id for p in lib.all()] == ["node0001"]
     assert lib.count() == 1 and [p.id for p in lib.pick(5)] == ["node0001"]
+
+
+def test_owners_and_which_one_is_you(lib):
+    from fakes import OWNER
+    am = FakeAmazon([node(1), node(2), node(3, owner="AJO")])
+    assert lib.me() is None
+    lib.refresh(am)
+    assert lib.owners() == [(OWNER, 2), ("AJO", 1)]
+    assert lib.me() == OWNER  # the refresh asked Amazon
+
+
+def test_on_this_day_is_this_month_and_day_in_earlier_years(lib):
+    lib.refresh(FakeAmazon([
+        node(1, taken="2023-11-26T10:00:00.000Z"),
+        node(2, taken="2021-11-26T10:00:00.000Z"),
+        node(3, taken="2024-11-27T10:00:00.000Z"),
+        node(4, taken="2026-11-26T10:00:00.000Z"),  # today itself doesn't count
+    ]))
+    got = lib.on_this_day(today=date(2026, 11, 26))
+    assert sorted(p.id for p in got) == ["node0001", "node0002"]

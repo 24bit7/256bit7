@@ -25,8 +25,10 @@ def test_no_known_effect_keeps_all_four():
 
 def test_round_trip(tmp_path):
     path = tmp_path / "settings.json"
-    save({"effects": ["fade", "drift"], "hold": 12, "backdrop": False, "caption": True, "show": "people_and_scenery"}, path)
-    assert load(path) == {"effects": ["fade", "drift"], "hold": 12, "backdrop": False, "caption": True, "show": "people_and_scenery"}
+    save({"effects": ["fade", "drift"], "hold": 12, "backdrop": False, "caption": True, "show": "people_and_scenery",
+          "source": True, "sources": {"A1": "Jo"}}, path)
+    assert load(path) == {"effects": ["fade", "drift"], "hold": 12, "backdrop": False, "caption": True, "show": "people_and_scenery",
+                          "source": True, "sources": {"A1": "Jo"}, "on_this_day": False, "otd_every": 7, "otd_linger": 15}
     assert json.loads(path.read_text())["hold"] == 12
 
 
@@ -34,3 +36,15 @@ def test_broken_file_gives_the_defaults(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text("{not json")
     assert load(path) == DEFAULTS
+
+
+def test_source_and_names_are_kept_and_cleaned():
+    s = clean({"source": 1, "sources": {"A1": " Jo ", "A2": "", "A3": 7}})
+    assert s["source"] is True and s["sources"] == {"A1": "Jo", "A3": "7"}
+    assert clean({})["source"] is False and clean({})["sources"] == {}
+
+
+def test_on_this_day_numbers_are_kept_within_sense():
+    s = clean({"on_this_day": True, "otd_every": "1", "otd_linger": 500})
+    assert s["on_this_day"] is True and s["otd_every"] == 2 and s["otd_linger"] == 120
+    assert clean({})["otd_every"] == 7 and clean({})["otd_linger"] == 15 and clean({})["on_this_day"] is False

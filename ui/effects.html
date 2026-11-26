@@ -118,10 +118,14 @@ const body = document.body, stage = document.getElementById('stage'), table = do
 const backdrop = document.getElementById('backdrop'), caption = document.getElementById('caption');
 const bar = document.getElementById('bar'), help = document.getElementById('help');
 let fx = 'fade', idx = -1, timer = null, paused = false, current = null, prints = [];
-let useBackdrop = true, useCaption = true;
+let useBackdrop = true, useCaption = true, useSource = false;
 
 const fmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-function dateOf(p) { return p.taken ? fmt.format(new Date(p.taken)) : ''; }
+function yearsAgo(n) { return n === 1 ? 'A year ago today' : n + ' years ago today'; }
+function dateOf(p) {
+  const d = p.years_ago ? yearsAgo(p.years_ago) : (p.taken ? fmt.format(new Date(p.taken)) : '');
+  return useSource && p.source ? (d ? p.source + ': ' + d : p.source) : d;
+}
 function holdMs() { return (live.on ? live.settings.hold : Number(document.getElementById('hold').value)) * 1000; }
 function rnd(a, b) { return a + Math.random() * (b - a); }
 
@@ -177,7 +181,7 @@ async function startLive() {
   live.on = true;
   live.settings = await pywebview.api.settings();
   note('live: ' + JSON.stringify(live.settings) + ' at ' + window.innerWidth + 'x' + window.innerHeight);
-  useBackdrop = !!live.settings.backdrop; useCaption = !!live.settings.caption;
+  useBackdrop = !!live.settings.backdrop; useCaption = !!live.settings.caption; useSource = !!live.settings.source;
   body.classList.add('live');
   setFx(pickFx());
 }
@@ -279,7 +283,8 @@ function placePrint(w, h) {
 
 function schedule() {
   clearTimeout(timer);
-  if (!paused) timer = setTimeout(() => next(), holdMs());
+  const ms = last && last.linger ? last.linger * 1000 : holdMs();
+  if (!paused) timer = setTimeout(() => next(), ms);
 }
 
 document.querySelectorAll('#bar [data-fx]').forEach(b => b.onclick = () => setFx(b.dataset.fx));

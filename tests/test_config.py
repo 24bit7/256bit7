@@ -35,6 +35,7 @@ def test_status_counts_the_library(tmp_path):
     assert st["with_scenery"] == 2  # plant is scenery, so the food photo with a plant in it counts
     assert st["refreshed"].startswith("today at")
     assert st["signed_in"] is False and st["cache_mb"] == 0 and st["cap_mb"] == 100
+    assert st["owners"] == [{"id": "AOWNER1", "count": 2, "me": True}]
 
 
 def test_sign_out_removes_the_jar_and_user_agent(tmp_path):
@@ -47,7 +48,7 @@ def test_sign_out_removes_the_jar_and_user_agent(tmp_path):
 
 def test_the_settings_page_has_its_hooks():
     html = config.PAGE.read_text(encoding="utf-8")
-    for needle in ("pywebviewready", "pywebview.api.load", "pywebview.api.save", "pywebview.api.refresh",
+    for needle in ("data-switch=\"source\"", "function fillSources", "data-switch=\"on_this_day\"", "otdEvery", "otdLinger", "pywebviewready", "pywebview.api.load", "pywebview.api.save", "pywebview.api.refresh",
                    "pywebview.api.sign_in", "pywebview.api.sign_out", "pywebview.api.preview", "pywebview.api.close",
                    "function progress", "function refreshed", "function signedIn"):
         assert needle in html, needle

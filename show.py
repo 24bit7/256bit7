@@ -8,6 +8,7 @@ and falling back to what is cached when Amazon can't be reached. If the index is
 a day old, a second thread refreshes it meanwhile.
 """
 import queue
+import random
 import threading
 import time
 from datetime import datetime, timedelta
@@ -50,8 +51,14 @@ class Feeder:
     """Picks photos and makes sure their screen-sized copies are on disk, a couple
     ahead, on its own thread. All use of the Library happens on that thread."""
 
-    def __init__(self, lib, open_amazon, rule=None, ahead=AHEAD, log=None, now=None):
+    def __init__(self, lib, open_amazon, rule=None, ahead=AHEAD, log=None, now=None, names=None,
+                 otd_every=0, otd_linger=0):
         self.lib = lib
+        self.names = names or {}  # owner id -> what to call them
+        self.otd_every = otd_every  # 0: On This Day is off
+        self.otd_linger = otd_linger
+        self.otd_pool = []  # today's photos from earlier years, in the order they'll show
+        self.otd_day = None
         self.open_amazon = open_amazon
         self.rule = rule
         self.ready = queue.Queue(maxsize=ahead)
@@ -110,6 +117,21 @@ class Feeder:
                 self.go_offline(str(e))
         return self.amazon
 
+    def next_on_this_day(self):
+        """The next On This Day photo, or None: every otd_every-th photo, from a pool
+        that is reshuffled when used up (and rebuilt when the date changes)."""
+        if not self.otd_every or (self.served + 1) % self.otd_every:
+            return None
+        today = self.lib._now().date()
+        if self.otd_day != today:
+            self.otd_day = today
+            self.otd_pool = []
+        if not self.otd_pool:
+            pool = self.lib.on_this_day(self.rule, today)
+            random.shuffle(pool)
+            self.otd_pool = pool
+        return self.otd_pool.pop() if self.otd_pool else None
+
     def one(self):
         """The next photo to show, as the page wants it, or None if nothing can be shown yet."""
         among = None
@@ -117,7 +139,9 @@ class Feeder:
             among = {p.id for p in self.lib.all(self.rule) if self.lib.cached_path(p).exists()}
             if not among:
                 return None
-        for p in self.lib.pick(TRIES, self.rule, among=among):
+        special = self.next_on_this_day()
+        choices = ([special] if special else []) + self.lib.pick(TRIES, self.rule, among=among)
+        for p in choices:
             path = self.lib.cached_path(p)
             if not path.exists():
                 am = self.client()
@@ -132,7 +156,12 @@ class Feeder:
             self.served += 1
             if self.served % 10 == 0:
                 self.log(f"feeder: {self.served} photos served, {'offline' if self.offline else 'online'}")
-            return {"src": file_url(path), "taken": p.taken, "name": p.name, "id": p.id}
+            item = {"src": file_url(path), "taken": p.taken, "name": p.name, "id": p.id,
+                    "source": self.names.get(p.owner, "")}
+            if p is special:
+                item["years_ago"] = self.lib._now().date().year - p.date.year
+                item["linger"] = self.otd_linger
+            return item
         return None
 
     def message(self):
@@ -153,29 +182,34 @@ class Feeder:
 
 
 class Api:
-    """What the page can call: pywebview exposes the public methods."""
+    """What the page can call: pywebview exposes the public methods.
+
+    Public attributes get walked too, as nested APIs, so anything that isn't a
+    method for the page is kept under an underscore (26 Nov 2026: a public
+    window attribute had pywebview serialising the browser until the recursion
+    limit)."""
 
     def __init__(self, feeder, settings, wait=15):
-        self.feeder = feeder
+        self._feeder = feeder
         self._settings = settings
-        self.wait = wait
-        self.on_quit = lambda: None
+        self._wait = wait
+        self._on_quit = lambda: None
 
     def settings(self):
         return dict(self._settings)
 
     def next(self):
         try:
-            return self.feeder.ready.get(timeout=self.wait)
+            return self._feeder.ready.get(timeout=self._wait)
         except queue.Empty:
-            return {"empty": True, "message": self.feeder.message()}
+            return {"empty": True, "message": self._feeder.message()}
 
     def quit(self):
-        self.on_quit()
+        self._on_quit()
 
     def log(self, msg):
         """The page's own notes: an image that failed to load, a script error."""
-        self.feeder.log(f"page: {msg}")
+        self._feeder.log(f"page: {msg}")
 
 
 def refresh_in_background(db, photos_dir, open_amazon, log=None):
@@ -201,11 +235,13 @@ def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=N
     import webview  # here, so the tests never load it
 
     lib = Library(db, photos_dir)
-    feeder = Feeder(lib, open_amazon, rule_from(settings, rule), log=log).start()
+    feeder = Feeder(lib, open_amazon, rule_from(settings, rule), log=log, names=settings.get("sources") or {},
+                    otd_every=settings.get("otd_every", 0) if settings.get("on_this_day") else 0,
+                    otd_linger=settings.get("otd_linger", 0)).start()
     refresh_in_background(db, photos_dir, open_amazon, log)
     api = Api(feeder, settings)
     window = webview.create_window("256bit7", file_url(PAGE), js_api=api, fullscreen=fullscreen,
                                    frameless=True, background_color="#000000")
-    api.on_quit = window.destroy
+    api._on_quit = window.destroy
     webview.start(private_mode=True)
     feeder.stop.set()

@@ -5,14 +5,22 @@ change stays out of here. `show` (Ben, 26 Nov 2026: "no humans isn't okay", then
 "except holiday pics of nature") is everything, people (photos Amazon found a
 face in) or people_and_scenery (those plus outdoor scenes with nobody in them).
 Everything by default, since a library of landscapes would otherwise show nothing.
+`source` puts whose account the photo came from before the date ("Jo: 25
+December 2023"); `sources` maps Amazon owner ids to the names Ben typed.
+`on_this_day` (Ben, 26 Nov 2026) slips in a photo taken on today's date in an
+earlier year every `otd_every` photos, held for `otd_linger` seconds and
+captioned "Three years ago today"; they come round again when used up, since
+nobody watches a screensaver like a film.
 """
 import json
 from pathlib import Path
 
 EFFECTS = ("fade", "slide", "drift", "prints")
 SHOW = ("everything", "people", "people_and_scenery")
-DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption": True, "show": "everything"}
+DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption": True, "show": "everything",
+            "source": False, "sources": {}, "on_this_day": False, "otd_every": 7, "otd_linger": 15}
 HOLD_MIN, HOLD_MAX = 3, 120
+EVERY_MIN, EVERY_MAX = 2, 100
 
 
 def clean(raw):
@@ -29,12 +37,21 @@ def clean(raw):
             s["hold"] = int(raw.get("hold", s["hold"]))
         except (TypeError, ValueError):
             pass
-        for k in ("backdrop", "caption"):
+        for k in ("backdrop", "caption", "source", "on_this_day"):
             if k in raw:
                 s[k] = bool(raw[k])
+        for k in ("otd_every", "otd_linger"):
+            try:
+                s[k] = int(raw.get(k, s[k]))
+            except (TypeError, ValueError):
+                pass
+        if isinstance(raw.get("sources"), dict):
+            s["sources"] = {str(k): str(v).strip() for k, v in raw["sources"].items() if str(v).strip()}
         if raw.get("show") in SHOW:
             s["show"] = raw["show"]
     s["hold"] = max(HOLD_MIN, min(HOLD_MAX, s["hold"]))
+    s["otd_linger"] = max(HOLD_MIN, min(HOLD_MAX, s["otd_linger"]))
+    s["otd_every"] = max(EVERY_MIN, min(EVERY_MAX, s["otd_every"]))
     return s
 
 
