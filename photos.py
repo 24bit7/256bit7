@@ -1,0 +1,305 @@
+"""The local index and cache of Ben's photos.
+
+- `Library.refresh(amazon)` walks Amazon's search and keeps one row per photo in
+  a SQLite file: when it was taken, its size, who's in it and what Amazon tagged.
+  Photos that have gone from Amazon are marked gone, not deleted, so history stays.
+- `Library.pick(n, rule)` chooses photos at random, leaning away from ones shown
+  lately, within an optional rule (a span of the year, people, tags).
+- `Library.path(photo, amazon)` gives the screen-sized JPEG, fetching it if it
+  isn't cached. The cache is capped by size; the least recently shown go first.
+
+No originals are ever downloaded. A 1080p copy is about a quarter of a megabyte.
+"""
+import json
+import random
+import sqlite3
+import time
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+GIGABYTE = 1_000_000_000
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS photos (
+    id TEXT PRIMARY KEY,
+    owner TEXT,
+    name TEXT,
+    taken TEXT,
+    year INTEGER, month INTEGER, day INTEGER,
+    width INTEGER, height INTEGER,
+    people TEXT DEFAULT '[]',
+    tags TEXT DEFAULT '[]',
+    place TEXT DEFAULT '',
+    first_seen TEXT,
+    last_seen TEXT,
+    last_shown TEXT,
+    shown INTEGER DEFAULT 0,
+    bytes INTEGER DEFAULT 0,
+    gone INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS photos_shown ON photos(last_shown);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+"""
+
+
+@dataclass
+class Photo:
+    id: str
+    owner: str
+    name: str
+    taken: str | None
+    width: int
+    height: int
+    people: list
+    tags: list
+    place: str
+    last_shown: str | None = None
+
+    @property
+    def date(self):
+        return date.fromisoformat(self.taken[:10]) if self.taken else None
+
+    @property
+    def portrait(self):
+        return bool(self.height and self.width and self.height > self.width)
+
+
+@dataclass
+class Rule:
+    """What to show: any photo within the span of the year, with these people or tags.
+
+    `span` is ((month, day), (month, day)), inclusive, any year, and may cross New Year.
+    `people` and `tags` match if the photo has any of them (case-insensitive).
+    Empty fields don't restrict.
+    """
+    span: tuple | None = None
+    people: tuple = ()
+    tags: tuple = ()
+
+    def matches(self, photo, today=None):
+        d = photo.date
+        if self.span:
+            if not d or not in_span(d, self.span):
+                return False
+        if self.people and not any(p.lower() in {x.lower() for x in photo.people} for p in self.people):
+            return False
+        if self.tags and not any(t.lower() in {x.lower() for x in photo.tags} for t in self.tags):
+            return False
+        return True
+
+
+def in_span(d, span):
+    (m1, d1), (m2, d2) = span
+    md = (d.month, d.day)
+    if (m1, d1) <= (m2, d2):
+        return (m1, d1) <= md <= (m2, d2)
+    return md >= (m1, d1) or md <= (m2, d2)  # crosses New Year
+
+
+def _listify(value):
+    """Amazon's tag shapes vary: a list of strings, a list of {name} dicts, or nothing."""
+    if not value:
+        return []
+    out = []
+    for v in value:
+        if isinstance(v, dict):
+            v = v.get("name") or v.get("match") or v.get("label") or ""
+        if v:
+            out.append(str(v))
+    return out
+
+
+def node_to_row(node):
+    """The fields the index keeps, from one node of Amazon's search JSON."""
+    cp = node.get("contentProperties", {}) or {}
+    im = cp.get("image", {}) or {}
+    taken = im.get("dateTimeOriginal") or im.get("dateTime") or cp.get("contentDate") or None
+    year = month = day = None
+    if taken:
+        try:
+            d = datetime.fromisoformat(taken.replace("Z", "+00:00"))
+            if d.year > 1900:
+                year, month, day = d.year, d.month, d.day
+            else:
+                taken = None  # Amazon files undated photos under the year 1000
+        except ValueError:
+            taken = None
+    people = _listify(node.get("people")) or _listify(node.get("clusters")) or _listify(im.get("people"))
+    tags = _listify(node.get("keywords")) or _listify(node.get("labels")) or _listify(im.get("things")) or _listify(cp.get("things"))
+    loc = node.get("location") or im.get("location") or cp.get("location") or {}
+    if isinstance(loc, dict):
+        place = ", ".join(x for x in (loc.get("city"), loc.get("country")) if x)
+    else:
+        place = str(loc)
+    return {
+        "id": node["id"], "owner": node.get("ownerId", ""), "name": node.get("name", ""),
+        "taken": taken, "year": year, "month": month, "day": day,
+        "width": int(im.get("width") or 0), "height": int(im.get("height") or 0),
+        "people": json.dumps(people), "tags": json.dumps(tags), "place": place,
+    }
+
+
+class Library:
+    def __init__(self, db_path, cache_dir, cap_bytes=GIGABYTE, box=(1920, 1080), now=None):
+        self.db_path = Path(db_path)
+        self.cache_dir = Path(cache_dir)
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.cap_bytes = cap_bytes
+        self.box = box
+        self._now = now or (lambda: datetime.now())
+        self.db = sqlite3.connect(self.db_path)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+
+    # -- the index --------------------------------------------------------
+
+    def refresh(self, amazon, progress=None, label_progress=None):
+        """Walk Amazon and bring the index up to date. Returns (seen, new, gone).
+
+        progress(done, total) follows the walk; label_progress(field, match, i, of)
+        follows the group searches that give each photo its tags and faces."""
+        stamp = self._now().isoformat(timespec="seconds")
+        seen = new = 0
+        for node in amazon.walk("type:(PHOTOS)", context="all", progress=progress):
+            row = node_to_row(node)
+            seen += 1
+            cur = self.db.execute("SELECT id FROM photos WHERE id = ?", (row["id"],)).fetchone()
+            if cur is None:
+                new += 1
+                self.db.execute(
+                    "INSERT INTO photos (id, owner, name, taken, year, month, day, width, height, people, tags, place, first_seen, last_seen)"
+                    " VALUES (:id, :owner, :name, :taken, :year, :month, :day, :width, :height, :people, :tags, :place, :stamp, :stamp)",
+                    row | {"stamp": stamp})
+            else:
+                self.db.execute(
+                    "UPDATE photos SET owner=:owner, name=:name, taken=:taken, year=:year, month=:month, day=:day,"
+                    " width=:width, height=:height, people=:people, tags=:tags, place=:place, last_seen=:stamp, gone=0 WHERE id=:id",
+                    row | {"stamp": stamp})
+        self._label(amazon, label_progress)
+        gone = self.db.execute("UPDATE photos SET gone=1 WHERE last_seen < ? AND gone=0", (stamp,)).rowcount
+        self.db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('refreshed', ?)", (stamp,))
+        self.db.commit()
+        return seen, new, gone
+
+    def _label(self, amazon, progress=None):
+        """Give each photo its tags and faces.
+
+        A node from Amazon's search carries neither: Amazon only answers them
+        through its search filters, things:(plant) and clusterId:(...), so each
+        group is walked in turn (26 Nov 2026: eighty five things and sixty face
+        groups, about a hundred and seventy five short requests). A face group is
+        kept by its cluster id until Amazon gives it a name. Anything a node did
+        carry inline is kept too."""
+        groups = amazon.groups()
+        found = {"tags": {}, "people": {}}
+        jobs = [("things", x["match"], "tags") for x in groups.get("things", []) if isinstance(x, dict)]
+        jobs += [("clusterId", x["match"], "people") for x in groups.get("clusterId", []) if isinstance(x, dict)]
+        for i, (field, match, column) in enumerate(jobs, 1):
+            if progress:
+                progress(field, match, i, len(jobs))
+            for n in amazon.walk(f"type:(PHOTOS) AND {field}:({match})", context="all"):
+                found[column].setdefault(n["id"], set()).add(match)
+        for pid in set(found["tags"]) | set(found["people"]):
+            cur = self.db.execute("SELECT tags, people FROM photos WHERE id = ?", (pid,)).fetchone()
+            if cur is None:
+                continue
+            tags = sorted(set(json.loads(cur["tags"])) | found["tags"].get(pid, set()))
+            people = sorted(set(json.loads(cur["people"])) | found["people"].get(pid, set()))
+            self.db.execute("UPDATE photos SET tags=?, people=? WHERE id=?", (json.dumps(tags), json.dumps(people), pid))
+
+    def refreshed(self):
+        row = self.db.execute("SELECT value FROM meta WHERE key='refreshed'").fetchone()
+        return datetime.fromisoformat(row["value"]) if row else None
+
+    def count(self, rule=None):
+        return len(self.all(rule))
+
+    def all(self, rule=None):
+        rows = self.db.execute("SELECT * FROM photos WHERE gone=0").fetchall()
+        photos = [self._photo(r) for r in rows]
+        if rule:
+            photos = [p for p in photos if rule.matches(p)]
+        return photos
+
+    def people(self):
+        """Names seen in the index with how many photos each, most first."""
+        counts = {}
+        for r in self.db.execute("SELECT people FROM photos WHERE gone=0"):
+            for name in json.loads(r["people"]):
+                counts[name] = counts.get(name, 0) + 1
+        return sorted(counts.items(), key=lambda kv: -kv[1])
+
+    def tags(self):
+        counts = {}
+        for r in self.db.execute("SELECT tags FROM photos WHERE gone=0"):
+            for name in json.loads(r["tags"]):
+                counts[name] = counts.get(name, 0) + 1
+        return sorted(counts.items(), key=lambda kv: -kv[1])
+
+    @staticmethod
+    def _photo(r):
+        return Photo(r["id"], r["owner"], r["name"], r["taken"], r["width"], r["height"],
+                     json.loads(r["people"]), json.loads(r["tags"]), r["place"], r["last_shown"])
+
+    # -- picking ----------------------------------------------------------
+
+    def pick(self, n=1, rule=None, avoid_days=3, rng=random):
+        """n photos at random. Ones shown in the last `avoid_days` only come back
+        when nothing else is left, and even then the longest ago first."""
+        photos = self.all(rule)
+        if not photos:
+            return []
+        cutoff = (self._now() - timedelta(days=avoid_days)).isoformat(timespec="seconds")
+        fresh = [p for p in photos if not p.last_shown or p.last_shown < cutoff]
+        stale = sorted((p for p in photos if p.last_shown and p.last_shown >= cutoff), key=lambda p: p.last_shown)
+        rng.shuffle(fresh)
+        return (fresh + stale)[:n]
+
+    def mark_shown(self, photo):
+        self.db.execute("UPDATE photos SET last_shown=?, shown=shown+1 WHERE id=?",
+                        (self._now().isoformat(timespec="seconds"), photo.id))
+        self.db.commit()
+
+    # -- the cache --------------------------------------------------------
+
+    def cached_path(self, photo):
+        return self.cache_dir / f"{photo.id}.jpg"
+
+    def path(self, photo, amazon):
+        """The screen-sized JPEG for this photo, fetching it from Amazon if needed."""
+        p = self.cached_path(photo)
+        if not p.exists():
+            data = amazon.thumbnail(photo.id, photo.owner, self.box)
+            p.write_bytes(data)
+            self.db.execute("UPDATE photos SET bytes=? WHERE id=?", (len(data), photo.id))
+            self.db.commit()
+            self.trim(keep={photo.id})
+        return p
+
+    def cache_bytes(self):
+        return sum(f.stat().st_size for f in self.cache_dir.glob("*.jpg"))
+
+    def trim(self, keep=()):
+        """Drop cached files, least recently shown first, until under the cap."""
+        total = self.cache_bytes()
+        if total <= self.cap_bytes:
+            return 0
+        order = self.db.execute(
+            "SELECT id, bytes FROM photos WHERE bytes > 0 ORDER BY last_shown IS NOT NULL, last_shown ASC, first_seen ASC").fetchall()
+        dropped = 0
+        for r in order:
+            if total <= self.cap_bytes:
+                break
+            if r["id"] in keep:
+                continue
+            f = self.cache_dir / f"{r['id']}.jpg"
+            if f.exists():
+                total -= f.stat().st_size
+                f.unlink()
+                dropped += 1
+            self.db.execute("UPDATE photos SET bytes=0 WHERE id=?", (r["id"],))
+        self.db.commit()
+        return dropped
+
+    def close(self):
+        self.db.close()

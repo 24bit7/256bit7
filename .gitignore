@@ -1,0 +1,10 @@
+.env
+cache/
+logs/
+__pycache__/
+*.pyc
+dist/
+build/
+log.log
+.claude/settings.local.json
+.claude/clock_state.json
