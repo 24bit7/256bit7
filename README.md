@@ -11,7 +11,9 @@ Early days. What works today, from the command line:
 - Run the show full screen: fade, slide, drift, and prints piling on a table, with a blurred backdrop and the date. Any key, click or real mouse move ends it.
 - A settings window: tick the effects you want (several shuffle), the hold time, backdrop and date, whose account a photo came from before the date ("Jo: 25 December 2023"), On This Day (a photo from today's date in an earlier year every so many photos, held a little longer, "Three years ago today"), whether to show everything, only photos with people in them, or people and scenery, Refresh Now, Sign In and Out, Preview.
 
-Coming: rules such as Evie on her birthday and the family at Christmas, On This Day, and Alexa requests.
+- Birthdays: a date against each person Amazon knows, and on the day it's their photos. Rules for Christmas, Halloween, Guy Fawkes Night and Easter weekend come built in, each editable: photos from those days in earlier years, mixed in or on their own.
+
+Coming: Alexa requests.
 
 ## How it works
 

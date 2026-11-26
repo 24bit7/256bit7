@@ -27,8 +27,12 @@ def test_round_trip(tmp_path):
     path = tmp_path / "settings.json"
     save({"effects": ["fade", "drift"], "hold": 12, "backdrop": False, "caption": True, "show": "people_and_scenery",
           "source": True, "sources": {"A1": "Jo"}}, path)
-    assert load(path) == {"effects": ["fade", "drift"], "hold": 12, "backdrop": False, "caption": True, "show": "people_and_scenery",
-                          "source": True, "sources": {"A1": "Jo"}, "on_this_day": False, "otd_every": 7, "otd_linger": 15}
+    got = load(path)
+    assert {k: got[k] for k in ("effects", "hold", "backdrop", "caption", "show", "source", "sources")} == {
+        "effects": ["fade", "drift"], "hold": 12, "backdrop": False, "caption": True, "show": "people_and_scenery",
+        "source": True, "sources": {"A1": "Jo"}}
+    assert got["on_this_day"] is False and got["otd_every"] == 7 and got["otd_linger"] == 15
+    assert got["birthdays"] == {} and len(got["rules"]) == 4  # the pre-built rules, seeded
     assert json.loads(path.read_text())["hold"] == 12
 
 
@@ -48,3 +52,16 @@ def test_on_this_day_numbers_are_kept_within_sense():
     s = clean({"on_this_day": True, "otd_every": "1", "otd_linger": 500})
     assert s["on_this_day"] is True and s["otd_every"] == 2 and s["otd_linger"] == 120
     assert clean({})["otd_every"] == 7 and clean({})["otd_linger"] == 15 and clean({})["on_this_day"] is False
+
+
+def test_prebuilt_rules_are_seeded_once_and_stay_deleted():
+    from rules import DEFAULT_RULES
+    assert [r["name"] for r in clean({})["rules"]] == [r.name for r in DEFAULT_RULES]
+    assert clean({"rules": []})["rules"] == []  # the user deleted them all; they don't come back
+    kept = clean({"rules": [{"name": "Christmas", "start": [12, 20], "end": [12, 27]}, {"name": "bad", "start": [13, 1]}, "junk"]})["rules"]
+    assert [r["name"] for r in kept] == ["Christmas"]
+
+
+def test_birthdays_are_cleaned():
+    s = clean({"birthdays": {"Evie": {"month": 3, "day": 14, "week": 1}, "Bad": {"month": 0, "day": 3}}})
+    assert s["birthdays"] == {"Evie": {"month": 3, "day": 14, "week": True}}

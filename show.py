@@ -14,6 +14,8 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import rules as rules_mod
+import settings as settings_mod
 from amazon import AmazonError
 from photos import Library, Rule
 
@@ -59,6 +61,10 @@ class Feeder:
         self.otd_linger = otd_linger
         self.otd_pool = []  # today's photos from earlier years, in the order they'll show
         self.otd_day = None
+        self.plan_for = None  # today -> rules.Plan or None; set by run()
+        self.plan = None
+        self.plan_count = 0
+        self.plan_day = None
         self.open_amazon = open_amazon
         self.rule = rule
         self.ready = queue.Queue(maxsize=ahead)
@@ -117,6 +123,18 @@ class Feeder:
                 self.go_offline(str(e))
         return self.amazon
 
+    def todays_plan(self):
+        """The birthday or rule that applies today, worked out once a day, with how many photos fit.
+        A plan with no photos steps aside (count 0)."""
+        today = self.lib._now().date()
+        if self.plan_day != today:
+            self.plan_day = today
+            self.plan = self.plan_for(today) if self.plan_for else None
+            self.plan_count = self.lib.count(self.plan.matcher) if self.plan else 0
+            if self.plan:
+                self.log(f"today: {self.plan.label}, {self.plan_count} photos, {'mixed in' if self.plan.mixed else 'only'}")
+        return self.plan if self.plan_count else None
+
     def next_on_this_day(self):
         """The next On This Day photo, or None: every otd_every-th photo, from a pool
         that is reshuffled when used up (and rebuilt when the date changes)."""
@@ -140,7 +158,11 @@ class Feeder:
             if not among:
                 return None
         special = self.next_on_this_day()
-        choices = ([special] if special else []) + self.lib.pick(TRIES, self.rule, among=among)
+        plan = self.todays_plan()
+        rule = self.rule
+        if plan and (not plan.mixed or (self.served + 1) % rules_mod.MIXED_EVERY == 0):
+            rule = plan.matcher
+        choices = ([special] if special else []) + self.lib.pick(TRIES, rule, among=among)
         for p in choices:
             path = self.lib.cached_path(p)
             if not path.exists():
@@ -235,9 +257,13 @@ def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=N
     import webview  # here, so the tests never load it
 
     lib = Library(db, photos_dir)
-    feeder = Feeder(lib, open_amazon, rule_from(settings, rule), log=log, names=settings.get("sources") or {},
+    show_rule = rule_from(settings, rule)
+    feeder = Feeder(lib, open_amazon, show_rule, log=log, names=settings.get("sources") or {},
                     otd_every=settings.get("otd_every", 0) if settings.get("on_this_day") else 0,
-                    otd_linger=settings.get("otd_linger", 0)).start()
+                    otd_linger=settings.get("otd_linger", 0))
+    birthdays, rule_defs = settings_mod.plan_pieces(settings)
+    feeder.plan_for = lambda today: rules_mod.plan_for(today, birthdays, rule_defs, show_rule)
+    feeder.start()
     refresh_in_background(db, photos_dir, open_amazon, log)
     api = Api(feeder, settings)
     window = webview.create_window("256bit7", file_url(PAGE), js_api=api, fullscreen=fullscreen,

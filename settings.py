@@ -10,15 +10,21 @@ December 2023"); `sources` maps Amazon owner ids to the names Ben typed.
 `on_this_day` (Ben, 26 Nov 2026) slips in a photo taken on today's date in an
 earlier year every `otd_every` photos, held for `otd_linger` seconds and
 captioned "Three years ago today"; they come round again when used up, since
-nobody watches a screensaver like a film.
+nobody watches a screensaver like a film. `birthdays` {name: {month, day,
+week}} and `rules` [rules.rule_to_dict] are stage three; the pre-built rules
+are seeded when there is no rules key at all, and a deleted one stays deleted.
 """
 import json
 from pathlib import Path
 
+import rules as rules_mod
+
 EFFECTS = ("fade", "slide", "drift", "prints")
 SHOW = ("everything", "people", "people_and_scenery")
 DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption": True, "show": "everything",
-            "source": False, "sources": {}, "on_this_day": False, "otd_every": 7, "otd_linger": 15}
+            "source": False, "sources": {}, "on_this_day": False, "otd_every": 7, "otd_linger": 15,
+            "birthdays": {}, "rules": [rules_mod.rule_to_dict(r) for r in rules_mod.DEFAULT_RULES]}
+SHOW_NAMES = {"everything": "Everything", "people": "People", "people_and_scenery": "People and scenery"}
 HOLD_MIN, HOLD_MAX = 3, 120
 EVERY_MIN, EVERY_MAX = 2, 100
 
@@ -47,12 +53,24 @@ def clean(raw):
                 pass
         if isinstance(raw.get("sources"), dict):
             s["sources"] = {str(k): str(v).strip() for k, v in raw["sources"].items() if str(v).strip()}
+        if isinstance(raw.get("birthdays"), dict):
+            s["birthdays"] = {b.name: {"month": b.month, "day": b.day, "week": b.week}
+                              for b in rules_mod.birthdays_from_dict(raw["birthdays"])}
+        if isinstance(raw.get("rules"), list):  # a list, even empty: the pre-built ones were seeded and may have been deleted
+            kept = [rules_mod.rule_from_dict(d) for d in raw["rules"] if isinstance(d, dict)]
+            s["rules"] = [rules_mod.rule_to_dict(r) for r in kept if r]
         if raw.get("show") in SHOW:
             s["show"] = raw["show"]
     s["hold"] = max(HOLD_MIN, min(HOLD_MAX, s["hold"]))
     s["otd_linger"] = max(HOLD_MIN, min(HOLD_MAX, s["otd_linger"]))
     s["otd_every"] = max(EVERY_MIN, min(EVERY_MAX, s["otd_every"]))
     return s
+
+
+def plan_pieces(s):
+    """The birthdays and rules a settings dict holds, as objects."""
+    return rules_mod.birthdays_from_dict(s.get("birthdays", {})), \
+        [r for r in (rules_mod.rule_from_dict(d) for d in s.get("rules", [])) if r]
 
 
 def load(path):

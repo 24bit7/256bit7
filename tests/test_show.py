@@ -204,3 +204,33 @@ def test_on_this_day_off_or_empty_changes_nothing(tmp_path):
     assert all("years_ago" not in Feeder(lib, lambda: am, otd_every=2, otd_linger=20).one() for _ in range(3))
     assert all("years_ago" not in Feeder(lib, lambda: am).one() for _ in range(3))
     lib.close()
+
+
+def test_feeder_follows_a_birthday_only_and_a_mixed_rule(tmp_path):
+    from datetime import datetime
+    import rules as rules_mod
+    lib = Library(tmp_path / "db", tmp_path / "photos", now=lambda: datetime(2026, 3, 14, 20, 0))
+    am = FakeAmazon([node(1, people=["Evie"]), node(2, people=["Evie"])] + [node(i) for i in range(3, 9)])
+    lib.refresh(am)
+    bds = [rules_mod.Birthday("Evie", 3, 14)]
+    feeder = Feeder(lib, lambda: am)
+    feeder.plan_for = lambda today: rules_mod.plan_for(today, bds, [])
+    assert all(i["id"] in ("node0001", "node0002") for i in (feeder.one() for _ in range(6)))  # only Evie
+    mixed = rules_mod.RuleDef("Evie day", "dates", (3, 14), (3, 14), False, ["Evie"], (), True)
+    feeder = Feeder(lib, lambda: am)
+    feeder.plan_for = lambda today: rules_mod.plan_for(today, [], [mixed])
+    items = [feeder.one() for _ in range(6)]
+    assert [i["id"] in ("node0001", "node0002") for i in items][2::3] == [True, True]  # every third is Evie
+    lib.close()
+
+
+def test_a_plan_with_no_photos_steps_aside(tmp_path):
+    from datetime import datetime
+    import rules as rules_mod
+    lib = Library(tmp_path / "db", tmp_path / "photos", now=lambda: datetime(2026, 11, 5, 20, 0))
+    am = FakeAmazon([node(i) for i in range(1, 4)])
+    lib.refresh(am)
+    feeder = Feeder(lib, lambda: am)
+    feeder.plan_for = lambda today: rules_mod.plan_for(today, [], list(rules_mod.DEFAULT_RULES))
+    assert feeder.one() is not None and feeder.plan.label == "Guy Fawkes Night" and feeder.plan_count == 0
+    lib.close()

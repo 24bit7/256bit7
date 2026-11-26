@@ -1,0 +1,193 @@
+r"""Birthdays and rules: what the screensaver shows on a special day.
+
+A birthday is a named person (from Amazon's people) with a day and month, shown
+on the day or the week around it: their photos from any year. A rule has dates
+(or Easter weekend, worked out per year), whether the photos must have been
+taken in those days of any year, who (anyone, named people, or everything),
+tags that count on their own, and whether it runs alone or mixed in one in
+three. A birthday beats a rule; the first rule that fits wins; a rule with no
+photos steps aside. Nothing here touches a window or Amazon.
+"""
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
+          "September", "October", "November", "December")
+WEEK_EITHER_SIDE = 3
+MIXED_EVERY = 3  # a Mixed in rule takes every third photo
+
+
+def easter(year):
+    """Easter Sunday (Gregorian, the anonymous algorithm)."""
+    a = year % 19
+    b, c = divmod(year, 100)
+    d, e = divmod(b, 4)
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = divmod(c, 4)
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month, day = divmod(h + l - 7 * m + 114, 31)
+    return date(year, month, day + 1)
+
+
+def safe_date(year, month, day):
+    """29 February in a year without one is the 28th."""
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return date(year, month, 28)
+
+
+@dataclass
+class Birthday:
+    name: str
+    month: int
+    day: int
+    week: bool = False
+
+    def applies(self, today):
+        bd = safe_date(today.year, self.month, self.day)
+        if self.week:
+            return abs((today - bd).days) <= WEEK_EITHER_SIDE or abs((today - safe_date(today.year - 1, self.month, self.day)).days) <= WEEK_EITHER_SIDE \
+                or abs((today - safe_date(today.year + 1, self.month, self.day)).days) <= WEEK_EITHER_SIDE
+        return today == bd
+
+
+@dataclass
+class RuleDef:
+    name: str
+    kind: str = "dates"  # or "easter"
+    start: tuple = (1, 1)  # (month, day)
+    end: tuple = (1, 1)
+    taken: bool = True  # photos taken in those days of any year
+    who: object = "anyone"  # "anyone", "everything", or a list of names
+    tags: tuple = ()
+    mixed: bool = True
+
+    def span(self, year):
+        """The run of days this rule covers in a given year, as (first, last)."""
+        if self.kind == "easter":
+            sunday = easter(year)
+            return sunday - timedelta(days=2), sunday + timedelta(days=1)
+        first = safe_date(year, *self.start)
+        last = safe_date(year, *self.end)
+        if last < first:  # crosses New Year
+            last = safe_date(year + 1, *self.end)
+        return first, last
+
+    def applies(self, today):
+        for year in (today.year - 1, today.year):
+            first, last = self.span(year)
+            if first <= today <= last:
+                return True
+        return False
+
+    def taken_in_days(self, d):
+        if d is None:
+            return False
+        for year in (d.year - 1, d.year):
+            first, last = self.span(year)
+            if first <= d <= last:
+                return True
+        return False
+
+
+DEFAULT_RULES = (
+    RuleDef("Christmas", "dates", (12, 20), (12, 27), True, "anyone", ("tree",), True),
+    RuleDef("Halloween", "dates", (10, 29), (11, 1), True, "anyone", (), True),
+    RuleDef("Guy Fawkes Night", "dates", (11, 5), (11, 5), True, "anyone", ("fireworks",), True),
+    RuleDef("Easter weekend", "easter", (1, 1), (1, 1), True, "everything", (), True),
+)
+
+
+def rule_to_dict(r):
+    return {"name": r.name, "kind": r.kind, "start": list(r.start), "end": list(r.end), "taken": r.taken,
+            "who": r.who if isinstance(r.who, str) else list(r.who), "tags": list(r.tags), "mixed": r.mixed}
+
+
+def rule_from_dict(d):
+    try:
+        who = d.get("who", "anyone")
+        if not isinstance(who, str):
+            who = [str(w) for w in who if str(w).strip()] or "anyone"
+        elif who not in ("anyone", "everything"):
+            who = "anyone"
+        kind = d.get("kind") if d.get("kind") in ("dates", "easter") else "dates"
+        start = (int(d.get("start", [1, 1])[0]), int(d.get("start", [1, 1])[1]))
+        end = (int(d.get("end", start)[0]), int(d.get("end", start)[1]))
+        if not (1 <= start[0] <= 12 and 1 <= start[1] <= 31 and 1 <= end[0] <= 12 and 1 <= end[1] <= 31):
+            return None
+        return RuleDef(str(d.get("name", "Rule")).strip() or "Rule", kind, start, end, bool(d.get("taken", True)),
+                       who, tuple(str(t) for t in d.get("tags", []) if str(t).strip()), bool(d.get("mixed", True)))
+    except (TypeError, ValueError, IndexError, AttributeError):
+        return None
+
+
+def birthdays_from_dict(d):
+    out = []
+    for name, v in (d or {}).items():
+        try:
+            m, day = int(v.get("month", 0)), int(v.get("day", 0))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if 1 <= m <= 12 and 1 <= day <= 31:
+            out.append(Birthday(str(name), m, day, bool(v.get("week", False))))
+    return out
+
+
+class Matcher:
+    """Something with .matches(photo), as photos.Library.all wants, for a birthday or a rule.
+    `show` is the everyday Rule from the Show setting (faces, scenery) or None."""
+
+    def __init__(self, show=None, people=(), rule=None):
+        self.show = show
+        self.people = tuple(p.lower() for p in people)
+        self.rule = rule
+
+    def matches(self, photo):
+        if self.people:  # a birthday: their photos from any year
+            return any(p in {x.lower() for x in photo.people} for p in self.people)
+        r = self.rule
+        if r.taken and not r.taken_in_days(photo.date):
+            return False
+        if r.tags and any(t.lower() in {x.lower() for x in photo.tags} for t in r.tags):
+            return True  # a tag you chose counts, nobody in it or not
+        if r.who == "everything":
+            return True
+        if isinstance(r.who, list):
+            return any(w.lower() in {x.lower() for x in photo.people} for w in r.who)
+        return self.show.matches(photo) if self.show else True  # anyone: as Show has it
+
+
+@dataclass
+class Plan:
+    """What applies today: a label for the Today line, the matcher, whether it's mixed in."""
+    label: str
+    matcher: object = None
+    mixed: bool = False
+    names: tuple = ()
+
+
+def plan_for(today, birthdays, rules, show=None):
+    """The plan for today, before counting photos. None when nothing special applies."""
+    names = tuple(b.name for b in birthdays if b.applies(today))
+    if names:
+        return Plan(" and ".join(names) + ("'s birthday" if len(names) == 1 else "'s birthdays"),
+                    Matcher(show, people=names), False, names)
+    for r in rules:
+        if r.applies(today):
+            return Plan(r.name, Matcher(show, rule=r), r.mixed)
+    return None
+
+
+def today_line(today, plan, count, show_name, show_count):
+    """The sentence at the top of the Rules card."""
+    day = f"{today.day} {MONTHS[today.month - 1]}"
+    if plan is None:
+        return f"Today, {day}: nothing special, so it's {show_name}, {show_count:,} photos."
+    if count == 0:
+        return f"Today, {day}: {plan.label}, but no photos fit, so it's {show_name}, {show_count:,} photos."
+    how = "mixed in, one in three" if plan.mixed else "only"
+    return f"Today, {day}: {plan.label}, {count:,} photos, {how}."

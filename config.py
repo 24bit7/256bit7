@@ -13,9 +13,11 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
+import rules as rules_mod
 import settings as settings_mod
 import signin
 from photos import MEGABYTE, Library, Rule
+from show import rule_from
 
 import paths
 
@@ -44,10 +46,22 @@ def when(then, now=None):
     return f"on {then.day} {then:%B %Y}"
 
 
-def status(lib, jar_path, cache_dir, now=None):
-    """What the Photos box shows."""
+def status(lib, jar_path, cache_dir, now=None, settings=None):
+    """What the Photos box shows, and the Birthdays and Rules cards' counts and Today line."""
     photos = lib.count()
+    settings = settings or settings_mod.clean({})
+    show_rule = rule_from(settings)
+    show_count = lib.count(show_rule)
+    show_name = settings_mod.SHOW_NAMES.get(settings.get("show"), "Everything")
+    birthdays, rule_defs = settings_mod.plan_pieces(settings)
+    today = (now or datetime.now()).date()
+    plan = rules_mod.plan_for(today, birthdays, rule_defs, show_rule)
+    plan_count = lib.count(plan.matcher) if plan else 0
     return {
+        "today": rules_mod.today_line(today, plan, plan_count, show_name, show_count),
+        "names": [[n, c] for n, c in lib.people()],
+        "rule_counts": [lib.count(rules_mod.Matcher(show_rule, rule=r)) for r in rule_defs],
+        "tag_names": [n for n, c in lib.tags()],
         "signed_in": signed_in(jar_path),
         "photos": photos,
         "people": len(lib.people()),
@@ -94,13 +108,21 @@ class ConfigApi:
                 except Exception as e:
                     self._log(f"learn_me: {e}")
             return {"settings": settings_mod.load(self._p["settings"]),
-                    "status": status(lib, self._p["jar"], self._p["photos"])}
+                    "status": status(lib, self._p["jar"], self._p["photos"], settings=settings_mod.load(self._p["settings"]))}
         finally:
             lib.close()
 
     def save(self, values):
         settings_mod.save(values, self._p["settings"])
         return True
+
+    def today(self, values):
+        """The Today line for settings not yet saved, as the page edits them."""
+        lib = self._lib()
+        try:
+            return status(lib, self._p["jar"], self._p["photos"], settings=settings_mod.clean(values))
+        finally:
+            lib.close()
 
     def refresh(self):
         """Refresh Now, on a thread; progress goes to the page as it happens."""
@@ -115,7 +137,7 @@ class ConfigApi:
                     def labels(field, label, i, of):
                         self._js(f"progress('tags and people: {i} of {of}')")
                     seen, new, gone = lib.refresh(am, progress=progress, label_progress=labels)
-                self._js(f"refreshed({json.dumps(status(lib, self._p['jar'], self._p['photos']))}, "
+                self._js(f"refreshed({json.dumps(status(lib, self._p['jar'], self._p['photos'], settings=settings_mod.load(self._p['settings'])))}, "
                          f"'{new} new, {gone} gone.')")
             except Exception as e:
                 self._log(f"refresh failed: {e}")
@@ -157,13 +179,35 @@ class ConfigApi:
                 self._log(f"evaluate_js: {e}")
 
 
+WIDTH, HEIGHT = 600, 640
+MARGIN = 100  # room for the taskbar and a bit of desktop above and below
+
+
+def screen_height():
+    """The main screen's height in logical pixels, or None when Windows won't say."""
+    try:
+        import ctypes
+        return int(ctypes.windll.user32.GetSystemMetrics(1)) or None
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def window_size(screen=None):
+    """600 by 640, or shorter on a small screen; the page scrolls when it's taller than the window."""
+    height = HEIGHT
+    if screen:
+        height = max(400, min(HEIGHT, screen - MARGIN))
+    return WIDTH, height
+
+
 def run(paths, log=None):
     import webview
 
     api = ConfigApi(paths, log)
     Path(paths["profile"]).mkdir(parents=True, exist_ok=True)
     Path(paths["settings"]).parent.mkdir(parents=True, exist_ok=True)
+    width, height = window_size(screen_height())
     window = webview.create_window("256bit7 Settings", PAGE.resolve().as_uri(), js_api=api,
-                                   width=600, height=760, resizable=False, background_color="#1b1d22")
+                                   width=width, height=height, resizable=False, background_color="#1b1d22")
     api._window = window
     webview.start(private_mode=False, storage_path=str(paths["profile"]))
