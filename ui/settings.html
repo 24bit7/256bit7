@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>256bit7 Settings</title>
+<style>
+  :root {
+    --bg: #1b1d22; --win: #24272e; --card: #2b2f37; --line: #3a3f49; --text: #e8e9ec; --dim: #9aa0ab;
+    --accent: #e3b341; --tick: #6fcf97; --stage3: #7aa2f7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+         font: 14px/1.45 "Segoe UI", system-ui, sans-serif; display: flex; justify-content: center; padding: 24px 16px;
+         -webkit-user-select: none; user-select: none; }
+  body.live { padding: 0; background: var(--win); }
+  .win { width: 100%; max-width: 560px; background: var(--win); border: 1px solid var(--line); border-radius: 10px;
+         box-shadow: 0 20px 60px rgba(0,0,0,.5); overflow: hidden; }
+  .live .win { max-width: none; border: 0; border-radius: 0; box-shadow: none; }
+  .title { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: #1f2228; border-bottom: 1px solid var(--line); font-weight: 600; }
+  .live .title { display: none; }
+  .title .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+  .title .x { margin-left: auto; color: var(--dim); }
+  .body { padding: 6px 16px 16px; }
+  h2 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin: 18px 0 8px; display: flex; align-items: center; gap: 8px; }
+  h2 .tag { font-size: 10px; letter-spacing: 0; text-transform: none; color: var(--stage3); border: 1px solid var(--stage3); border-radius: 999px; padding: 0 7px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .row .lbl { flex: 1; }
+  .row .lbl small { display: block; color: var(--dim); font-size: 12px; }
+  .row.pick { cursor: pointer; }
+  .tick { width: 18px; height: 18px; border-radius: 4px; border: 1px solid var(--line); display: inline-grid; place-items: center; background: #1b1d22; flex: none; color: transparent; font-size: 13px; font-weight: 700; }
+  .tick.on { background: var(--tick); border-color: var(--tick); color: #10261a; }
+  .num { width: 44px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: #1b1d22; color: var(--text); text-align: center; font: inherit; }
+  .swatch { width: 44px; height: 30px; border-radius: 5px; flex: none; background: #333 center/cover; position: relative; overflow: hidden; }
+  .swatch i { position: absolute; inset: 0; }
+  .fade i { background: linear-gradient(90deg, #a56 0 50%, #468 50%); opacity: .75; }
+  .slide i { background: linear-gradient(90deg, #468 0 65%, #a56 65%); }
+  .drift i { background: radial-gradient(circle at 60% 40%, #d9a 0, #468 70%); transform: scale(1.15); }
+  .prints i { background: #2a2420; }
+  .prints i::after { content: ""; position: absolute; left: 10px; top: 5px; width: 22px; height: 18px; background: #fff; transform: rotate(-8deg); box-shadow: 1px 1px 3px #000; }
+  .prints i::before { content: ""; position: absolute; left: 16px; top: 8px; width: 22px; height: 18px; background: #fff; transform: rotate(6deg); box-shadow: 1px 1px 3px #000; }
+  .btn { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: #30343d; color: var(--text); font: inherit; cursor: pointer; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #241c05; font-weight: 600; }
+  .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+  .btns .left { margin-right: auto; }
+  .status { color: var(--dim); font-size: 12px; }
+  .status b { color: var(--text); font-weight: 500; }
+  .rule .when { min-width: 150px; }
+  .rule .arrow { color: var(--dim); }
+  .add { color: var(--stage3); }
+  .note { color: var(--dim); font-size: 12px; margin: 6px 2px 0; }
+  .live .sketch { display: none; }
+  #msg { color: var(--accent); font-size: 12px; min-height: 1.4em; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="win">
+  <div class="title"><span class="dot"></span> 256bit7 Settings <span class="x">✕</span></div>
+  <div class="body">
+
+    <h2>Effects</h2>
+    <div class="card" id="effects">
+      <div class="row pick" data-fx="fade"><span class="tick on">✓</span><span class="swatch fade"><i></i></span><span class="lbl">Fade<small>One photo melts into the next.</small></span></div>
+      <div class="row pick" data-fx="slide"><span class="tick on">✓</span><span class="swatch slide"><i></i></span><span class="lbl">Slide<small>The next photo pushes in from the side.</small></span></div>
+      <div class="row pick" data-fx="drift"><span class="tick on">✓</span><span class="swatch drift"><i></i></span><span class="lbl">Drift<small>A slow zoom and pan under a crossfade.</small></span></div>
+      <div class="row pick" data-fx="prints"><span class="tick on">✓</span><span class="swatch prints"><i></i></span><span class="lbl">Prints<small>Framed prints pile up on a dark table, the date in the margin.</small></span></div>
+    </div>
+    <p class="note">Tick one to run it. Tick several and it shuffles between them.</p>
+
+    <div class="card" style="margin-top:10px">
+      <div class="row"><span class="lbl">Hold each photo for</span><input class="num" id="hold" value="8" inputmode="numeric"> seconds</div>
+      <div class="row pick" data-switch="backdrop"><span class="tick on">✓</span><span class="lbl">Blurred backdrop<small>Fills the screen behind a portrait or an odd shape.</small></span></div>
+      <div class="row pick" data-switch="caption"><span class="tick on">✓</span><span class="lbl">Date in the corner<small>When the photo was taken, as "25 December 2023".</small></span></div>
+    </div>
+
+    <h2>Photos</h2>
+    <div class="card">
+      <div class="row"><span class="lbl" id="acct">Signed in to Amazon Photos<small class="status" id="acctStatus"><b>3,696 photos</b>, 11 people, 85 tags. Refreshed today at 18:00; refreshes once a day on its own.</small></span><button class="btn" id="refreshBtn">Refresh Now</button><button class="btn" id="signBtn">Sign Out</button></div>
+      <div class="row"><span class="lbl">Screen-sized copies<small class="status" id="cacheStatus"><b>41 MB</b> on this PC, kept under 100 MB. Nothing else is downloaded.</small></span></div>
+    </div>
+    <div id="msg"></div>
+
+    <div class="sketch">
+      <h2>Rules <span class="tag">stage three, a sketch</span></h2>
+      <div class="card">
+        <div class="row rule"><span class="when">Evie's birthday, 14 March</span><span class="arrow">→</span><span class="lbl">Photos of Evie</span><span class="status">467</span></div>
+        <div class="row rule"><span class="when">20 to 27 December</span><span class="arrow">→</span><span class="lbl">Anyone named, any year</span><span class="status">72</span></div>
+        <div class="row rule"><span class="when">Any other day</span><span class="arrow">→</span><span class="lbl">Everything</span><span class="status">3,696</span></div>
+        <div class="row"><span class="add">+ Add Rule</span></div>
+      </div>
+      <p class="note">A rule says what the screensaver shows on a day. The first that fits wins.</p>
+    </div>
+
+    <div class="btns">
+      <button class="btn left" id="previewBtn">Preview</button>
+      <button class="btn" id="cancelBtn">Cancel</button>
+      <button class="btn primary" id="okBtn">OK</button>
+    </div>
+  </div>
+</div>
+<script>
+// Opened as a file it is the mock-up. Inside 256bit7's window pywebview announces
+// itself and the page loads the real settings and state through pywebview.api.
+const $ = s => document.querySelector(s);
+const msg = $('#msg');
+let state = null;
+
+function isOn(row) { return row.querySelector('.tick').classList.contains('on'); }
+function setOn(row, on) { row.querySelector('.tick').classList.toggle('on', on); }
+function effects() { return [...document.querySelectorAll('#effects .pick')].filter(isOn).map(r => r.dataset.fx); }
+
+document.querySelectorAll('#effects .pick').forEach(row => row.onclick = () => {
+  if (isOn(row) && effects().length === 1) return;  // one effect at least
+  setOn(row, !isOn(row));
+});
+document.querySelectorAll('[data-switch]').forEach(row => row.onclick = () => setOn(row, !isOn(row)));
+
+function values() {
+  return { effects: effects(), hold: Number($('#hold').value) || 8,
+           backdrop: isOn($('[data-switch=backdrop]')), caption: isOn($('[data-switch=caption]')) };
+}
+
+function fill(settings) {
+  document.querySelectorAll('#effects .pick').forEach(r => setOn(r, settings.effects.includes(r.dataset.fx)));
+  $('#hold').value = settings.hold;
+  setOn($('[data-switch=backdrop]'), settings.backdrop);
+  setOn($('[data-switch=caption]'), settings.caption);
+}
+
+function fmt(n) { return n.toLocaleString('en-GB'); }
+function showStatus(st) {
+  state = st;
+  if (st.signed_in) {
+    $('#acct').firstChild.textContent = 'Signed in to Amazon Photos';
+    $('#acctStatus').innerHTML = `<b>${fmt(st.photos)} photos</b>, ${st.people} people, ${st.tags} tags. Refreshed ${st.refreshed}; refreshes once a day on its own.`;
+    $('#signBtn').textContent = 'Sign Out';
+    $('#refreshBtn').disabled = false;
+  } else {
+    $('#acct').firstChild.textContent = 'Not signed in to Amazon Photos';
+    $('#acctStatus').innerHTML = st.photos ? `<b>${fmt(st.photos)} photos</b> in the index from last time; nothing new until you sign in.` : 'Sign in and 256bit7 will index your photos.';
+    $('#signBtn').textContent = 'Sign In';
+    $('#refreshBtn').disabled = true;
+  }
+  $('#cacheStatus').innerHTML = `<b>${st.cache_mb} MB</b> on this PC, kept under ${st.cap_mb} MB. Nothing else is downloaded.`;
+}
+
+// called from Python
+function progress(text) { msg.textContent = 'Refreshing: ' + text; }
+function refreshed(st, text) {
+  $('#refreshBtn').disabled = false;
+  if (st) { showStatus(st); msg.textContent = 'Refreshed: ' + text; }
+  else msg.textContent = 'Refresh failed: ' + text;
+}
+async function signedIn(saved) {
+  msg.textContent = saved ? 'Signed in.' : 'The sign-in window closed before you were signed in.';
+  const r = await pywebview.api.load();
+  showStatus(r.status);
+  if (saved) { msg.textContent = 'Signed in. Indexing your photos.'; $('#refreshBtn').disabled = true; pywebview.api.refresh(); }
+}
+
+async function startLive() {
+  document.body.classList.add('live');
+  const r = await pywebview.api.load();
+  fill(r.settings);
+  showStatus(r.status);
+  $('#refreshBtn').onclick = () => { $('#refreshBtn').disabled = true; msg.textContent = 'Refreshing.'; pywebview.api.refresh(); };
+  $('#signBtn').onclick = async () => {
+    if (state && state.signed_in) { await pywebview.api.sign_out(); showStatus((await pywebview.api.load()).status); msg.textContent = 'Signed out.'; }
+    else { msg.textContent = 'Sign in in the window that opened.'; pywebview.api.sign_in(); }
+  };
+  $('#previewBtn').onclick = async () => { await pywebview.api.save(values()); pywebview.api.preview(); };
+  $('#cancelBtn').onclick = () => pywebview.api.close();
+  $('#okBtn').onclick = async () => { await pywebview.api.save(values()); pywebview.api.close(); };
+}
+window.addEventListener('pywebviewready', startLive);
+</script>
+</body>
+</html>

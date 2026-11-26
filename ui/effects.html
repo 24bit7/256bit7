@@ -76,6 +76,8 @@
   #help { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); color: var(--dim); font-size: 13px;
     background: var(--bar); padding: 6px 12px; border-radius: 8px; transition: opacity 400ms ease; }
   #help.hidden { opacity: 0; }
+  .live { cursor: none; }
+  .live #bar, .live #help { display: none !important; }
 </style>
 </head>
 <body class="fade">
@@ -101,8 +103,16 @@
   <button id="fsBtn">Full Screen <span class="key">F</span></button>
 </div>
 <script>
-// Photos are injected by mockups/build_effects.py as [{src, taken}, ...].
+// Two ways to run. The mock-up: ui/build_effects.py bakes photos into PHOTOS as
+// [{src, taken}, ...] and the bar shows. Live, inside 256bit7's window: PHOTOS is
+// empty, pywebview announces itself, and the page asks Python for its settings
+// and for each photo, hides the bar and the cursor, and quits on any input.
 const PHOTOS = /*PHOTOS*/[];
+const live = { on: false, settings: null, count: 0 };
+const FX_NAMES = { fade: 'fade', slide: 'slide-fx', drift: 'drift', prints: 'prints' };
+const SWITCH_EVERY = 8;  // photos per effect when several are ticked
+let last = null;
+if (!PHOTOS.length) document.body.classList.add('live');
 
 const body = document.body, stage = document.getElementById('stage'), table = document.getElementById('table');
 const backdrop = document.getElementById('backdrop'), caption = document.getElementById('caption');
@@ -112,30 +122,71 @@ let useBackdrop = true, useCaption = true;
 
 const fmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 function dateOf(p) { return p.taken ? fmt.format(new Date(p.taken)) : ''; }
-function holdMs() { return Number(document.getElementById('hold').value) * 1000; }
+function holdMs() { return (live.on ? live.settings.hold : Number(document.getElementById('hold').value)) * 1000; }
 function rnd(a, b) { return a + Math.random() * (b - a); }
 
-function setFx(name) {
+function applyFx(name, keep) {
+  // keep: leave the current slide up (switching between the three slide effects live)
   fx = name;
-  body.className = name;
+  body.className = name + (live.on ? ' live' : '');
   document.querySelectorAll('#bar [data-fx]').forEach(b => b.classList.toggle('active', b.dataset.fx === name));
-  stage.innerHTML = ''; current = null;
+  if (!keep) { stage.innerHTML = ''; current = null; }
   table.innerHTML = ''; prints = [];
   backdrop.classList.toggle('on', useBackdrop && name !== 'prints');
+}
+
+function setFx(name) {
+  applyFx(name, false);
   next(true);
 }
 
-function next(immediate) {
-  if (!PHOTOS.length) return;
-  idx = (idx + 1) % PHOTOS.length;
-  const p = PHOTOS[idx];
+function pickFx() {
+  const list = (live.settings.effects || []).map(e => FX_NAMES[e]).filter(Boolean);
+  return list.length ? list[Math.floor(Math.random() * list.length)] : 'fade';
+}
+
+async function next(immediate) {
+  clearTimeout(timer);
+  let p;
+  if (live.on) {
+    p = await pywebview.api.next();
+    if (p.empty) {
+      caption.textContent = p.message; caption.classList.add('on');
+      timer = setTimeout(next, 10000);
+      return;
+    }
+    live.count++;
+    if (live.count % SWITCH_EVERY === 0 && live.settings.effects.length > 1) {
+      const f = pickFx();
+      if (f !== fx) applyFx(f, fx !== 'prints' && f !== 'prints');
+    }
+  } else {
+    if (!PHOTOS.length) return;
+    idx = (idx + 1) % PHOTOS.length;
+    p = PHOTOS[idx];
+  }
+  last = p;
   if (fx === 'prints') dropPrint(p); else showSlide(p);
   schedule();
 }
 
+function note(msg) { if (window.pywebview) pywebview.api.log(msg); }
+window.onerror = (msg, src, line) => note('error: ' + msg + ' at ' + line);
+async function startLive() {
+  live.on = true;
+  live.settings = await pywebview.api.settings();
+  note('live: ' + JSON.stringify(live.settings) + ' at ' + window.innerWidth + 'x' + window.innerHeight);
+  useBackdrop = !!live.settings.backdrop; useCaption = !!live.settings.caption;
+  body.classList.add('live');
+  setFx(pickFx());
+}
+window.addEventListener('pywebviewready', startLive);
+
 function showSlide(p) {
   const img = document.createElement('img');
   img.className = 'slide'; img.src = p.src; img.alt = '';
+  img.onerror = () => note('image failed: ' + p.src);
+  img.onload = () => { if (live.on && live.count <= 2) note('showing ' + p.name + ' ' + img.naturalWidth + 'x' + img.naturalHeight + ' as ' + fx); };
   if (fx === 'drift') {
     img.style.setProperty('--hold', (holdMs() + 2000) + 'ms');
     img.style.setProperty('--x0', rnd(-2, 2) + '%'); img.style.setProperty('--y0', rnd(-2, 2) + '%');
@@ -157,8 +208,9 @@ function dropPrint(p) {
   d.className = 'print';
   d.style.setProperty('--rot', rnd(-9, 9).toFixed(1) + 'deg');
   const img = document.createElement('img'); img.src = p.src; img.alt = '';
-  const note = document.createElement('div'); note.className = 'note'; note.textContent = dateOf(p);
-  d.append(img, note);
+  img.onerror = () => note('image failed: ' + p.src);
+  const label = document.createElement('div'); label.className = 'note'; label.textContent = dateOf(p);
+  d.append(img, label);
   table.appendChild(d);
   img.onload = () => {
     const w = d.offsetWidth, h = d.offsetHeight;
@@ -190,7 +242,7 @@ function toggleBackdrop() {
   useBackdrop = !useBackdrop;
   document.getElementById('backdropBtn').classList.toggle('active', useBackdrop);
   backdrop.classList.toggle('on', useBackdrop && fx !== 'prints');
-  if (useBackdrop && idx >= 0) backdrop.style.backgroundImage = `url("${PHOTOS[idx].src}")`;
+  if (useBackdrop && last) backdrop.style.backgroundImage = `url("${last.src}")`;
 }
 function toggleCaption() {
   useCaption = !useCaption;
@@ -204,7 +256,12 @@ function togglePause() {
   schedule();
 }
 
+// Live, any input ends the show: a key, a click, or the mouse moving more than a nudge.
+let moved = 0, lastX = null, lastY = null;
+function quitLive() { if (live.on) { live.on = false; clearTimeout(timer); pywebview.api.quit(); } }
+document.addEventListener('mousedown', () => quitLive());
 document.addEventListener('keydown', e => {
+  if (live.on || body.classList.contains('live')) { quitLive(); return; }
   if (e.key === '1') setFx('fade'); else if (e.key === '2') setFx('slide-fx');
   else if (e.key === '3') setFx('drift'); else if (e.key === '4') setFx('prints');
   else if (e.key === ' ') { e.preventDefault(); togglePause(); }
@@ -222,9 +279,13 @@ function wake() {
   clearTimeout(hideTimer);
   hideTimer = setTimeout(() => { bar.classList.add('hidden'); help.classList.add('hidden'); }, 3500);
 }
-document.addEventListener('mousemove', wake);
-wake();
-setFx('fade');
+document.addEventListener('mousemove', e => {
+  if (!body.classList.contains('live')) return wake();
+  if (lastX !== null) moved += Math.abs(e.clientX - lastX) + Math.abs(e.clientY - lastY);
+  lastX = e.clientX; lastY = e.clientY;
+  if (moved > 24) quitLive();
+});
+if (PHOTOS.length) { wake(); setFx('fade'); }
 </script>
 </body>
 </html>

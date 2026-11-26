@@ -45,21 +45,22 @@ def save_jar(cookies, jar_path, user_agent=None, ua_path=None):
         Path(ua_path).write_text(user_agent, encoding="utf-8")
 
 
-def run(jar_path, profile_dir, ua_path=None, title="Sign In to Amazon Photos", log_path=None, every=2.0):
-    """Open the window and wait. Returns True if a signed-in jar was saved.
+def open_window(jar_path, ua_path=None, title="Sign In to Amazon Photos", log_path=None, every=2.0, on_done=None):
+    """Create the window and the thread that watches its cookies. Works before
+    webview.start() and from inside a running loop (the settings window's Sign In).
+    on_done(saved) is called when the window closes, from the watching thread.
 
-    A signed-in visitor is sent to Amazon's Photos shop page, not the app, and a
-    sign-in may never fire a page-loaded event. So a thread reads the cookies every
-    couple of seconds, wherever the browser is, and saves as soon as the sign-in
-    cookies are there. A log of what it saw (cookie names and page, never values)
-    goes to log_path.
+    Amazon sends a signed-in visitor to its Photos shop page, not the app, and a
+    sign-in may never fire a page-loaded event. So the thread reads the cookies
+    every couple of seconds, wherever the browser is, and saves as soon as the
+    sign-in cookies are there. A log of what it saw (cookie names and page, never
+    values) goes to log_path.
     """
     import threading
     import time
 
     import webview  # here, so the tests and the screensaver never load it
 
-    Path(profile_dir).mkdir(parents=True, exist_ok=True)
     log = open(log_path, "a", encoding="utf-8") if log_path else None
 
     def note(msg):
@@ -96,6 +97,10 @@ def run(jar_path, profile_dir, ua_path=None, title="Sign In to Amazon Photos", l
                 check()
             except Exception as e:
                 note(f"check failed: {type(e).__name__}: {e}")
+        if log:
+            log.close()
+        if on_done:
+            on_done(state["saved"])
 
     def on_closed():
         state["stop"] = True
@@ -104,8 +109,16 @@ def run(jar_path, profile_dir, ua_path=None, title="Sign In to Amazon Photos", l
     window.events.closed += on_closed
     threading.Thread(target=poll, daemon=True).start()
     note("window opening")
+    window.state = state
+    return window
+
+
+def run(jar_path, profile_dir, ua_path=None, title="Sign In to Amazon Photos", log_path=None, every=2.0):
+    """Open the window on its own and wait. Returns True if a signed-in jar was saved."""
+    import webview
+
+    Path(profile_dir).mkdir(parents=True, exist_ok=True)
+    window = open_window(jar_path, ua_path, title, log_path, every)
     webview.start(private_mode=False, storage_path=str(profile_dir))
-    state["stop"] = True
-    if log:
-        log.close()
-    return state["saved"]
+    window.state["stop"] = True
+    return window.state["saved"]

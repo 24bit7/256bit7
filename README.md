@@ -6,16 +6,22 @@ Early days. What works today, from the command line:
 
 - Sign in to Amazon Photos in a window of the app's own. You type your password and any code yourself; the app never sees them.
 - Index the whole library, Family Vault included, with the tags and face groups Amazon has worked out.
-- Keep screen-sized copies only, under a gigabyte for thousands of photos, so a small disk is fine.
+- Keep only a rolling hundred megabytes of screen-sized copies, about four hundred photos, so a small disk is fine and there's an hour of show if Amazon is down.
 - Pick photos at random, leaning away from ones shown lately, with rules by date, person and tag.
+- Run the show full screen: fade, slide, drift, and prints piling on a table, with a blurred backdrop and the date. Any key, click or real mouse move ends it.
+- A settings window: tick the effects you want (several shuffle), the hold time, backdrop and date, Refresh Now, Sign In and Out, Preview.
 
-Coming: the screensaver itself (fade, slide, drift, and prints piling on a table), rules such as Evie on her birthday and the family at Christmas, and Alexa requests.
+Coming: rules such as Evie on her birthday and the family at Christmas, On This Day, and Alexa requests.
 
 ## How it works
 
 Amazon Photos has no public API, so 256bit7 talks to the same web endpoints the Amazon Photos site uses, signed in with your own session. Nothing in your account is ever changed: it searches and fetches screen-sized copies, that's all. If Amazon changes those endpoints, 256bit7 stops until it's updated.
 
-## Trying it
+## Installing the screensaver
+
+`build.bat` makes `dist\256bit7.scr` (tests first, then PyInstaller). Put the file in a folder of your own, right-click it and choose Install, or pick 256bit7 in Windows' Screen Saver Settings. Its settings, index and cache live beside it in that folder. Double-click it, or press Settings in the Windows dialog, to sign in to Amazon Photos and choose your effects; the first sign-in indexes your library.
+
+## Trying it from the folder
 
 Needs Python 3.12 or later on Windows, with the WebView2 runtime (it comes with Edge).
 
@@ -25,9 +31,11 @@ py cli.py signin
 py cli.py refresh
 py cli.py stats
 py cli.py fetch 5
+py cli.py show
+py cli.py settings
 ```
 
-Cookies are saved in `cache\cookies.json` and never leave your PC. `cache\` and `.env` are ignored by git.
+Cookies are saved in `cache\cookies.json` beside the program and never leave your PC. `cache\`, `settings.json` and `.env` are ignored by git.
 
 ## Developing
 

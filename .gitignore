@@ -8,3 +8,5 @@ build/
 log.log
 .claude/settings.local.json
 .claude/clock_state.json
+settings.json
+*.spec

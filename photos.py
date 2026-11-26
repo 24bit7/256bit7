@@ -18,7 +18,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-GIGABYTE = 1_000_000_000
+MEGABYTE = 1_000_000
+CAP = 100 * MEGABYTE  # about four hundred screen-sized copies: an hour of show if Amazon is down
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS photos (
     id TEXT PRIMARY KEY,
@@ -140,14 +141,18 @@ def node_to_row(node):
 
 
 class Library:
-    def __init__(self, db_path, cache_dir, cap_bytes=GIGABYTE, box=(1920, 1080), now=None):
+    def __init__(self, db_path, cache_dir, cap_bytes=CAP, box=(1920, 1080), now=None):
         self.db_path = Path(db_path)
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.cap_bytes = cap_bytes
         self.box = box
         self._now = now or (lambda: datetime.now())
-        self.db = sqlite3.connect(self.db_path)
+        # The show's feeder uses the Library on its own thread, and a refresh may run
+        # on a second connection meanwhile: WAL lets them share, and each writer
+        # waits rather than failing.
+        self.db = sqlite3.connect(self.db_path, timeout=60, check_same_thread=False)
+        self.db.execute("PRAGMA journal_mode=WAL")
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
 
@@ -175,6 +180,10 @@ class Library:
                     "UPDATE photos SET owner=:owner, name=:name, taken=:taken, year=:year, month=:month, day=:day,"
                     " width=:width, height=:height, people=:people, tags=:tags, place=:place, last_seen=:stamp, gone=0 WHERE id=:id",
                     row | {"stamp": stamp})
+            if seen % 200 == 0:
+                self.db.commit()
+            if seen % 200 == 0:
+                self.db.commit()
         self._label(amazon, label_progress)
         gone = self.db.execute("UPDATE photos SET gone=1 WHERE last_seen < ? AND gone=0", (stamp,)).rowcount
         self.db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('refreshed', ?)", (stamp,))
@@ -208,6 +217,8 @@ class Library:
             tags = sorted(set(json.loads(cur["tags"])) | found["tags"].get(pid, set()))
             people = sorted(set(json.loads(cur["people"])) | found["people"].get(pid, set()))
             self.db.execute("UPDATE photos SET tags=?, people=? WHERE id=?", (json.dumps(tags), json.dumps(people), pid))
+        self.db.commit()
+        self.db.commit()
 
     def refreshed(self):
         row = self.db.execute("SELECT value FROM meta WHERE key='refreshed'").fetchone()
@@ -245,10 +256,13 @@ class Library:
 
     # -- picking ----------------------------------------------------------
 
-    def pick(self, n=1, rule=None, avoid_days=3, rng=random):
+    def pick(self, n=1, rule=None, avoid_days=3, rng=random, among=None):
         """n photos at random. Ones shown in the last `avoid_days` only come back
-        when nothing else is left, and even then the longest ago first."""
+        when nothing else is left, and even then the longest ago first.
+        `among`, a set of ids, limits the choice (the cached ones, when offline)."""
         photos = self.all(rule)
+        if among is not None:
+            photos = [p for p in photos if p.id in among]
         if not photos:
             return []
         cutoff = (self._now() - timedelta(days=avoid_days)).isoformat(timespec="seconds")

@@ -5,31 +5,36 @@ r"""Stage-one command line, until there's a window.
   py cli.py fetch [n]        pick n photos (default 5) and cache screen-sized copies
   py cli.py groups           what Amazon itself has grouped (people, things, places)
   py cli.py signin           open the Sign In window; saves the cookies when you're in
+  py cli.py show             run the screensaver full screen (any input ends it)
+  py cli.py show window      the same in a window, for a look while working
+  py cli.py settings         open the settings window
 
 Cookies come from cache\cookies.json (saved after each run) or .env, whichever is newer.
 """
 import sys
+import time
 from collections import Counter
 from pathlib import Path
 
+import settings as settings_mod
 from amazon import Amazon, AmazonError, AuthError
 from photos import Library
 
+from paths import CACHE, DB, ENV, JAR, PHOTOS, PROFILE, SETTINGS, SHOW_LOG, SIGNIN_LOG, UA, config_paths
+
 HERE = Path(__file__).parent
-CACHE = HERE / "cache"
-ENV = HERE / ".env"
-JAR = CACHE / "cookies.json"
-UA = CACHE / "user_agent.txt"
-PROFILE = CACHE / "webview"
-DB = CACHE / "256bit7.db"
-PHOTOS = CACHE / "photos"
+
+
+def amazon():
+    """Amazon from the saved cookies; raises AuthError when there's no sign-in."""
+    return Amazon.from_files(ENV, JAR, ua_path=UA)
 
 
 def open_amazon():
     try:
-        return Amazon.from_files(ENV, JAR, ua_path=UA)
+        return amazon()
     except AuthError as e:
-        sys.exit(f"{e}\nFill in .env (see .env.example) and try again.")
+        sys.exit(f"{e}\nRun `py cli.py signin` and try again.")
 
 
 def cmd_refresh(lib):
@@ -77,17 +82,42 @@ def cmd_groups(lib):
 
 def cmd_signin():
     import signin
-    if signin.run(JAR, PROFILE, UA, log_path=CACHE / "signin.log"):
+    if signin.run(JAR, PROFILE, UA, log_path=SIGNIN_LOG):
         print("Signed in. Cookies saved; the window closed itself.")
         return 0
     print("The window closed before Amazon signed you in. Nothing saved. See cache/signin.log.")
     return 1
 
 
+def cmd_show(windowed=False):
+    import show
+
+    def log(msg):
+        with open(SHOW_LOG, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + chr(10))
+    CACHE.mkdir(parents=True, exist_ok=True)
+    show.run(settings_mod.load(SETTINGS), DB, PHOTOS, amazon, fullscreen=not windowed, log=log)
+    return 0
+
+
+def cmd_settings():
+    import config
+
+    def log(msg):
+        with open(SHOW_LOG, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + "settings: " + msg + chr(10))
+    config.run(config_paths(), log=log)
+    return 0
+
+
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "stats"
     if cmd == "signin":
         return cmd_signin()
+    if cmd == "settings":
+        return cmd_settings()
+    if cmd == "show":
+        return cmd_show(windowed=len(argv) > 2 and argv[2] == "window")
     lib = Library(DB, PHOTOS)
     try:
         if cmd == "refresh":

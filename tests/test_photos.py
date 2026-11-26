@@ -144,6 +144,26 @@ def test_rule_people_and_tags_match_any_case_insensitively(lib):
     assert lib.count(Rule(span=((6, 1), (6, 1)), people=("Evie",))) == 1
 
 
+def test_default_cap_is_a_rolling_hundred_megabytes(tmp_path):
+    lib = Library(tmp_path / "db", tmp_path / "photos")
+    assert lib.cap_bytes == 100_000_000
+    lib.close()
+
+
+def test_pick_among_limits_the_choice(lib):
+    lib.refresh(FakeAmazon([node(i) for i in range(10)]))
+    got = lib.pick(5, among={"node0003", "node0007"})
+    assert sorted(p.id for p in got) == ["node0003", "node0007"]
+    assert lib.pick(5, among=set()) == []
+
+
+def test_pick_among_limits_the_choice(lib):
+    lib.refresh(FakeAmazon([node(i) for i in range(10)]))
+    got = lib.pick(5, among={"node0003", "node0007"})
+    assert sorted(p.id for p in got) == ["node0003", "node0007"]
+    assert lib.pick(5, among=set()) == []
+
+
 def test_undated_photo_never_matches_a_span(lib):
     lib.refresh(FakeAmazon([node(1, taken="1000-01-01T00:00:00.000Z")]))
     assert lib.count(Rule(span=((1, 1), (12, 31)))) == 0
