@@ -6,7 +6,7 @@ from datetime import date, datetime
 import pytest
 
 from fakes import JPEG, FakeAmazon, node
-from photos import Library, Rule, in_span, node_to_row
+from photos import SCHEMA, Library, Rule, in_span, node_to_row
 
 
 @pytest.fixture
@@ -51,6 +51,43 @@ def test_tags_and_faces_come_from_amazons_group_searches(lib):
     assert by_id["node0003"].tags == [] and by_id["node0003"].people == []
     assert lib.tags() == [("plant", 2), ("food", 1)]
     assert steps == [("things", "plant", 1, 3), ("things", "food", 2, 3), ("people", "cluster1", 3, 3)]
+
+
+def test_faces_come_from_named_and_unnamed_groups(lib):
+    lib.refresh(FakeAmazon([
+        node(1, people=["Evie"], inline=False),
+        node(2, unnamed=["Bzq1"], inline=False),
+        node(3, tags=["food"], inline=False),
+    ]))
+    by_id = {p.id: p for p in lib.all()}
+    assert by_id["node0001"].faces and by_id["node0002"].faces and not by_id["node0003"].faces
+    assert lib.with_faces() == 2
+    assert [p.id for p in lib.all(Rule(faces=True))] == ["node0001", "node0002"]
+    assert lib.count(Rule(faces=True, tags=("food",))) == 0
+
+
+def test_scenery_counts_when_asked_for(lib):
+    lib.refresh(FakeAmazon([
+        node(1, people=["Evie"], inline=False),
+        node(2, tags=["sea", "beach"], inline=False),
+        node(3, tags=["food"], inline=False),
+        node(4, tags=["document"], inline=False),
+    ]))
+    assert [p.id for p in lib.all(Rule(faces=True))] == ["node0001"]
+    assert [p.id for p in lib.all(Rule(faces=True, scenery=True))] == ["node0001", "node0002"]
+    assert lib.count(Rule()) == 4
+
+
+def test_an_old_index_gains_the_faces_column(tmp_path):
+    import sqlite3
+    db = tmp_path / "old.db"
+    c = sqlite3.connect(db)
+    c.executescript(SCHEMA.replace(",\n    faces INTEGER DEFAULT 0", ""))
+    c.close()
+    lib = Library(db, tmp_path / "photos")
+    lib.refresh(FakeAmazon([node(1, people=["Evie"], inline=False)]))
+    assert lib.all()[0].faces
+    lib.close()
 
 
 def test_named_people_are_indexed_by_name_and_unnamed_groups_not_at_all(lib):

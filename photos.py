@@ -19,6 +19,12 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 MEGABYTE = 1_000_000
+# Amazon's tags that make a photo with nobody in it scenery worth showing (Ben, 26 Nov 2026:
+# "humans only except holiday pics of nature"). Baked in; trim if one lets junk through.
+SCENERY = ("sea", "beach", "ocean", "waterfront", "mountain", "hill", "countryside", "lake", "waterfall",
+           "sunset", "red_sky", "sky", "snow", "cave", "canyon", "farm", "garden", "lawn", "tree", "plant",
+           "flower", "leaf", "rock")
+LABEL_PAUSE = 0.25  # seconds between the group searches of a refresh
 CAP = 100 * MEGABYTE  # about four hundred screen-sized copies: an hour of show if Amazon is down
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS photos (
@@ -36,7 +42,8 @@ CREATE TABLE IF NOT EXISTS photos (
     last_shown TEXT,
     shown INTEGER DEFAULT 0,
     bytes INTEGER DEFAULT 0,
-    gone INTEGER DEFAULT 0
+    gone INTEGER DEFAULT 0,
+    faces INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS photos_shown ON photos(last_shown);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -55,10 +62,15 @@ class Photo:
     tags: list
     place: str
     last_shown: str | None = None
+    faces: bool = False  # Amazon found a face in it, named or not
 
     @property
     def date(self):
         return date.fromisoformat(self.taken[:10]) if self.taken else None
+
+    @property
+    def scenery(self):
+        return any(t in SCENERY for t in self.tags)
 
     @property
     def portrait(self):
@@ -71,17 +83,23 @@ class Rule:
 
     `span` is ((month, day), (month, day)), inclusive, any year, and may cross New Year.
     `people` and `tags` match if the photo has any of them (case-insensitive).
+    `faces` True keeps only photos Amazon found a face in; with `scenery` True as
+    well, a photo with nobody in it still passes if it is scenery (SCENERY tags).
     Empty fields don't restrict.
     """
     span: tuple | None = None
     people: tuple = ()
     tags: tuple = ()
+    faces: bool = False
+    scenery: bool = False
 
     def matches(self, photo, today=None):
         d = photo.date
         if self.span:
             if not d or not in_span(d, self.span):
                 return False
+        if self.faces and not (photo.faces or (self.scenery and photo.scenery)):
+            return False
         if self.people and not any(p.lower() in {x.lower() for x in photo.people} for p in self.people):
             return False
         if self.tags and not any(t.lower() in {x.lower() for x in photo.tags} for t in self.tags):
@@ -155,8 +173,16 @@ class Library:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self._migrate()
 
     # -- the index --------------------------------------------------------
+
+    def _migrate(self):
+        """Columns added since an index was first made."""
+        have = {r[1] for r in self.db.execute("PRAGMA table_info(photos)")}
+        if "faces" not in have:
+            self.db.execute("ALTER TABLE photos ADD COLUMN faces INTEGER DEFAULT 0")
+            self.db.commit()
 
     def refresh(self, amazon, progress=None, label_progress=None):
         """Walk Amazon and bring the index up to date. Returns (seen, new, gone).
@@ -178,7 +204,7 @@ class Library:
             else:
                 self.db.execute(
                     "UPDATE photos SET owner=:owner, name=:name, taken=:taken, year=:year, month=:month, day=:day,"
-                    " width=:width, height=:height, people=:people, tags=:tags, place=:place, last_seen=:stamp, gone=0 WHERE id=:id",
+                    " width=:width, height=:height, people=:people, tags=:tags, place=:place, last_seen=:stamp, gone=0, faces=0 WHERE id=:id",
                     row | {"stamp": stamp})
             if seen % 200 == 0:
                 self.db.commit()
@@ -202,21 +228,32 @@ class Library:
         carry inline is kept too."""
         groups = amazon.groups()
         found = {"tags": {}, "people": {}}
+        faces = set()
         jobs = [("things", x["match"], x["match"], "tags") for x in groups.get("things", []) if isinstance(x, dict)]
         jobs += [("people", x["match"], x.get("searchData", {}).get("clusterName") or x["match"], "people")
                  for x in groups.get("people", []) if isinstance(x, dict)]
+        # the unnamed face groups: nobody can ask for them, but they say a person is in the photo
+        jobs += [("clusterId", x["match"], None, "faces") for x in groups.get("clusterId", []) if isinstance(x, dict)]
         for i, (field, match, label, column) in enumerate(jobs, 1):
             if progress:
-                progress(field, label, i, len(jobs))
+                progress(field, label or "faces", i, len(jobs))
+            if i > 1:
+                time.sleep(LABEL_PAUSE)  # a hundred searches back to back earned a 429 once
             for n in amazon.walk(f"type:(PHOTOS) AND {field}:({match})", context="all"):
-                found[column].setdefault(n["id"], set()).add(label)
-        for pid in set(found["tags"]) | set(found["people"]):
+                faces.add(n["id"]) if column == "faces" else found[column].setdefault(n["id"], set()).add(label)
+        faces |= set(found["people"])
+        done = 0
+        for pid in set(found["tags"]) | set(found["people"]) | faces:
             cur = self.db.execute("SELECT tags, people FROM photos WHERE id = ?", (pid,)).fetchone()
             if cur is None:
                 continue
             tags = sorted(set(json.loads(cur["tags"])) | found["tags"].get(pid, set()))
             people = sorted(set(json.loads(cur["people"])) | found["people"].get(pid, set()))
-            self.db.execute("UPDATE photos SET tags=?, people=? WHERE id=?", (json.dumps(tags), json.dumps(people), pid))
+            self.db.execute("UPDATE photos SET tags=?, people=?, faces=? WHERE id=?",
+                            (json.dumps(tags), json.dumps(people), int(pid in faces or bool(people)), pid))
+            done += 1
+            if done % 200 == 0:
+                self.db.commit()  # the show may be waiting to mark a photo shown
         self.db.commit()
         self.db.commit()
 
@@ -233,6 +270,9 @@ class Library:
         if rule:
             photos = [p for p in photos if rule.matches(p)]
         return photos
+
+    def with_faces(self):
+        return self.db.execute("SELECT count(*) FROM photos WHERE gone=0 AND faces=1").fetchone()[0]
 
     def people(self):
         """Names seen in the index with how many photos each, most first."""
@@ -252,7 +292,7 @@ class Library:
     @staticmethod
     def _photo(r):
         return Photo(r["id"], r["owner"], r["name"], r["taken"], r["width"], r["height"],
-                     json.loads(r["people"]), json.loads(r["tags"]), r["place"], r["last_shown"])
+                     json.loads(r["people"]), json.loads(r["tags"]), r["place"], r["last_shown"], bool(r["faces"]))
 
     # -- picking ----------------------------------------------------------
 

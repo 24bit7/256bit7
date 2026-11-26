@@ -117,7 +117,7 @@ if (!PHOTOS.length) document.body.classList.add('live');
 const body = document.body, stage = document.getElementById('stage'), table = document.getElementById('table');
 const backdrop = document.getElementById('backdrop'), caption = document.getElementById('caption');
 const bar = document.getElementById('bar'), help = document.getElementById('help');
-let fx = 'fade', idx = -1, timer = null, paused = false, current = null, prints = [];
+let fx = 'fade', idx = -1, timer = null, paused = false, current = null, prints = [], printsDropped = 0;
 let useBackdrop = true, useCaption = true;
 
 const fmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -131,7 +131,7 @@ function applyFx(name, keep) {
   body.className = name + (live.on ? ' live' : '');
   document.querySelectorAll('#bar [data-fx]').forEach(b => b.classList.toggle('active', b.dataset.fx === name));
   if (!keep) { stage.innerHTML = ''; current = null; }
-  table.innerHTML = ''; prints = [];
+  table.innerHTML = ''; prints = []; printsDropped = 0;
   backdrop.classList.toggle('on', useBackdrop && name !== 'prints');
 }
 
@@ -156,6 +156,7 @@ async function next(immediate) {
       return;
     }
     live.count++;
+    if (live.count % 10 === 0) note('shown ' + live.count + ' photos, now ' + fx);
     if (live.count % SWITCH_EVERY === 0 && live.settings.effects.length > 1) {
       const f = pickFx();
       if (f !== fx) applyFx(f, fx !== 'prints' && f !== 'prints');
@@ -214,8 +215,13 @@ function dropPrint(p) {
   table.appendChild(d);
   img.onload = () => {
     const w = d.offsetWidth, h = d.offsetHeight;
-    d.style.left = rnd(0.03, 0.97) * window.innerWidth - w / 2 + 'px';
-    d.style.top = rnd(0.05, 0.95) * window.innerHeight - h / 2 + 'px';
+    // The first print lands near the middle of the table and the next ones spread
+    // out from it, rather than landing anywhere with a gap in the middle.
+    const k = printsDropped++;
+    const reach = Math.min(1, 0.15 + k * 0.17);
+    const r = Math.sqrt(Math.random()) * reach, a = Math.random() * Math.PI * 2;
+    d.style.left = window.innerWidth / 2 + r * Math.cos(a) * window.innerWidth * 0.46 - w / 2 + 'px';
+    d.style.top = window.innerHeight / 2 + r * Math.sin(a) * window.innerHeight * 0.44 - h / 2 + 'px';
     // keep the whole print on the table
     d.style.left = Math.max(10, Math.min(window.innerWidth - w - 10, parseFloat(d.style.left))) + 'px';
     d.style.top = Math.max(10, Math.min(window.innerHeight - h - 10, parseFloat(d.style.top))) + 'px';

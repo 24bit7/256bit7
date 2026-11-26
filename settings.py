@@ -1,13 +1,17 @@
 r"""The handful of settings, kept in settings.json beside the app.
 
 Few settings on purpose. Anything that has a sensible default and nobody would
-change stays out of here.
+change stays out of here. `show` (Ben, 26 Nov 2026: "no humans isn't okay", then
+"except holiday pics of nature") is everything, people (photos Amazon found a
+face in) or people_and_scenery (those plus outdoor scenes with nobody in them).
+Everything by default, since a library of landscapes would otherwise show nothing.
 """
 import json
 from pathlib import Path
 
 EFFECTS = ("fade", "slide", "drift", "prints")
-DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption": True}
+SHOW = ("everything", "people", "people_and_scenery")
+DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption": True, "show": "everything"}
 HOLD_MIN, HOLD_MAX = 3, 120
 
 
@@ -28,6 +32,8 @@ def clean(raw):
         for k in ("backdrop", "caption"):
             if k in raw:
                 s[k] = bool(raw[k])
+        if raw.get("show") in SHOW:
+            s["show"] = raw["show"]
     s["hold"] = max(HOLD_MIN, min(HOLD_MAX, s["hold"]))
     return s
 

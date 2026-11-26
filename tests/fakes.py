@@ -86,11 +86,18 @@ class FakeAmazon:
         pass
 
 
-def fake_transport(nodes, status=200, set_cookie=None):
-    """An httpx transport that answers like Amazon's search and thumbnail endpoints."""
+def fake_transport(nodes, status=200, set_cookie=None, throttle=0, retry_after=None):
+    """An httpx transport that answers like Amazon's search and thumbnail endpoints.
+    throttle=n answers the first n requests with 429 (and Retry-After if given)."""
+    calls = {"n": 0}
+
     def handle(request):
+        calls["n"] += 1
         if status != 200:
             return httpx.Response(status, json={"message": "Get error during session authentication."})
+        if calls["n"] <= throttle:
+            return httpx.Response(429, json={"message": "Too Many Requests"},
+                                  headers={"retry-after": str(retry_after)} if retry_after else {})
         headers = {}
         if set_cookie:
             headers["set-cookie"] = set_cookie

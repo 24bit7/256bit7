@@ -21,6 +21,18 @@ import httpx
 USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 PAGE = 200  # the most Amazon returns per search request
+RETRIES = 5
+MAX_WAIT = 60.0
+
+
+def backoff(attempt, retry_after=None):
+    """Seconds to wait before trying again: Amazon's Retry-After if it gave one, else 2, 4, 8, 16, 32."""
+    if retry_after:
+        try:
+            return min(MAX_WAIT, max(1.0, float(retry_after)))
+        except ValueError:
+            pass
+    return min(MAX_WAIT, 2.0 ** (attempt + 1))
 REQUIRED = ("session-id", "ubid-acbuk", "at-acbuk")
 
 
@@ -82,6 +94,7 @@ class Amazon:
         self.base_params = {"asset": "ALL", "tempLink": "false", "resourceVersion": "V2", "ContentType": "JSON"}
         self.jar_path = Path(jar_path) if jar_path else None
         self.auth_failed = False
+        self.sleep = time.sleep  # the tests swap this out
         self.client = httpx.Client(
             follow_redirects=True, timeout=60, cookies=cookies, transport=transport,
             headers={"user-agent": user_agent or USER_AGENT, "x-amzn-sessionid": cookies["session-id"]})
@@ -94,22 +107,26 @@ class Amazon:
             ua = Path(ua_path).read_text(encoding="utf-8").strip() or None
         return cls(load_cookies(env_path, jar_path), jar_path=jar_path, user_agent=ua, **kw)
 
-    def _get(self, url, params=None, retries=2):
-        """One request with a short retry on transient errors; 401 is final."""
+    def _get(self, url, params=None, retries=RETRIES):
+        """One request, backing off on trouble; 401 is final.
+
+        A 429 means Amazon wants us to slow down (26 Nov 2026: a fifth full
+        refresh in two hours got one part way through). We wait what its
+        Retry-After says, or two, four, eight, sixteen, thirty two seconds."""
         last = None
         for attempt in range(retries + 1):
             try:
                 r = self.client.get(url, params=params)
             except httpx.HTTPError as e:
                 last = e
-                time.sleep(0.5 * (attempt + 1))
+                self.sleep(backoff(attempt))
                 continue
             if r.status_code == 401:
                 self.auth_failed = True
                 raise AuthError("Amazon no longer accepts these cookies. Sign in again.")
             if r.status_code >= 500 or r.status_code == 429:
                 last = AmazonError(f"HTTP {r.status_code} from {url}")
-                time.sleep(0.5 * (attempt + 1))
+                self.sleep(backoff(attempt, r.headers.get("retry-after")))
                 continue
             if r.status_code != 200:
                 raise AmazonError(f"HTTP {r.status_code} from {url}: {r.text[:200]}")
@@ -145,9 +162,10 @@ class Amazon:
         page = self.search(limit=1, context="all", groupByForTime="year")
         return page.get("aggregations", {})
 
-    def thumbnail(self, node_id, owner_id, box=(1920, 1080)):
-        """A JPEG that fits inside the box, resized by Amazon. No original is downloaded."""
-        r = self._get(f"{self.thumb_url}/{node_id}", {"ownerId": owner_id, "viewBox": f"{box[0]},{box[1]}"})
+    def thumbnail(self, node_id, owner_id, box=(1920, 1080), retries=1):
+        """A JPEG that fits inside the box, resized by Amazon. No original is downloaded.
+        One retry only: the show is waiting, and it has cached photos to fall back on."""
+        r = self._get(f"{self.thumb_url}/{node_id}", {"ownerId": owner_id, "viewBox": f"{box[0]},{box[1]}"}, retries=retries)
         if not r.headers.get("content-type", "").startswith("image/"):
             raise AmazonError(f"Not an image for {node_id}: {r.headers.get('content-type')}")
         return r.content

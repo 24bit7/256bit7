@@ -54,6 +54,10 @@
   .note { color: var(--dim); font-size: 12px; margin: 6px 2px 0; }
   .live .sketch { display: none; }
   #msg { color: var(--accent); font-size: 12px; min-height: 1.4em; margin-top: 8px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; flex: none; }
+  .seg button { border: 0; background: #1b1d22; color: var(--dim); font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--tick); color: #10261a; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -79,6 +83,8 @@
     <h2>Photos</h2>
     <div class="card">
       <div class="row"><span class="lbl" id="acct">Signed in to Amazon Photos<small class="status" id="acctStatus"><b>3,696 photos</b>, 11 people, 85 tags. Refreshed today at 18:00; refreshes once a day on its own.</small></span><button class="btn" id="refreshBtn">Refresh Now</button><button class="btn" id="signBtn">Sign Out</button></div>
+      <div class="row"><span class="lbl">Show<small id="showNote">People means photos Amazon found a face in. Scenery adds sea, mountains, sunsets and the like with nobody in them. Plates and paperwork stay out of both.</small></span>
+        <span class="seg" id="show"><button data-show="everything" class="on">Everything</button><button data-show="people">People</button><button data-show="people_and_scenery">People and scenery</button></span></div>
       <div class="row"><span class="lbl">Screen-sized copies<small class="status" id="cacheStatus"><b>41 MB</b> on this PC, kept under 100 MB. Nothing else is downloaded.</small></span></div>
     </div>
     <div id="msg"></div>
@@ -117,10 +123,14 @@ document.querySelectorAll('#effects .pick').forEach(row => row.onclick = () => {
   setOn(row, !isOn(row));
 });
 document.querySelectorAll('[data-switch]').forEach(row => row.onclick = () => setOn(row, !isOn(row)));
+document.querySelectorAll('#show button').forEach(b => b.onclick = () => setShow(b.dataset.show));
+function setShow(v) { document.querySelectorAll('#show button').forEach(b => b.classList.toggle('on', b.dataset.show === v)); }
+function getShow() { const b = $('#show button.on'); return b ? b.dataset.show : 'everything'; }
 
 function values() {
   return { effects: effects(), hold: Number($('#hold').value) || 8,
-           backdrop: isOn($('[data-switch=backdrop]')), caption: isOn($('[data-switch=caption]')) };
+           backdrop: isOn($('[data-switch=backdrop]')), caption: isOn($('[data-switch=caption]')),
+           show: getShow() };
 }
 
 function fill(settings) {
@@ -128,6 +138,7 @@ function fill(settings) {
   $('#hold').value = settings.hold;
   setOn($('[data-switch=backdrop]'), settings.backdrop);
   setOn($('[data-switch=caption]'), settings.caption);
+  setShow(settings.show || 'everything');
 }
 
 function fmt(n) { return n.toLocaleString('en-GB'); }
@@ -138,6 +149,7 @@ function showStatus(st) {
     $('#acctStatus').innerHTML = `<b>${fmt(st.photos)} photos</b>, ${st.people} people, ${st.tags} tags. Refreshed ${st.refreshed}; refreshes once a day on its own.`;
     $('#signBtn').textContent = 'Sign Out';
     $('#refreshBtn').disabled = false;
+    if (st.with_faces) $('#showNote').textContent = `People: ${fmt(st.with_faces)} of your ${fmt(st.photos)} photos have someone in them. People and scenery: ${fmt(st.with_scenery)}, adding sea, mountains, sunsets and the like with nobody in them. Plates and paperwork stay out of both.`;
   } else {
     $('#acct').firstChild.textContent = 'Not signed in to Amazon Photos';
     $('#acctStatus').innerHTML = st.photos ? `<b>${fmt(st.photos)} photos</b> in the index from last time; nothing new until you sign in.` : 'Sign in and 256bit7 will index your photos.';

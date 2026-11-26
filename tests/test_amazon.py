@@ -111,3 +111,28 @@ def test_jar_is_not_saved_after_a_sign_in_failure(tmp_path):
         am.search()
     am.close()
     assert not jar.exists()
+
+
+def test_429_backs_off_and_then_succeeds():
+    am = Amazon(COOKIES, transport=fake_transport([node(1)], throttle=3))
+    waits = []
+    am.sleep = waits.append
+    assert am.search()["count"] == 1
+    assert waits == [2.0, 4.0, 8.0]
+
+
+def test_429_honours_retry_after():
+    am = Amazon(COOKIES, transport=fake_transport([node(1)], throttle=1, retry_after=7))
+    waits = []
+    am.sleep = waits.append
+    am.search()
+    assert waits == [7.0]
+
+
+def test_429_gives_up_after_the_retries():
+    am = Amazon(COOKIES, transport=fake_transport([node(1)], throttle=99))
+    waits = []
+    am.sleep = waits.append
+    with pytest.raises(amazon.AmazonError):
+        am.search()
+    assert len(waits) == amazon.RETRIES + 1 and max(waits) <= amazon.MAX_WAIT

@@ -14,6 +14,12 @@ if errorlevel 1 (
   exit /b 1
 )
 copy /Y dist\256bit7.exe dist\256bit7.scr >nul
+if errorlevel 1 (
+  echo.
+  echo Built dist\256bit7.exe, but could not replace dist\256bit7.scr: it is probably running.
+  echo Close 256bit7's windows, then: copy /Y dist\256bit7.exe dist\256bit7.scr
+  exit /b 1
+)
 del dist\256bit7.exe
 echo.
 echo Built dist\256bit7.scr

@@ -9,7 +9,7 @@ Early days. What works today, from the command line:
 - Keep only a rolling hundred megabytes of screen-sized copies, about four hundred photos, so a small disk is fine and there's an hour of show if Amazon is down.
 - Pick photos at random, leaning away from ones shown lately, with rules by date, person and tag.
 - Run the show full screen: fade, slide, drift, and prints piling on a table, with a blurred backdrop and the date. Any key, click or real mouse move ends it.
-- A settings window: tick the effects you want (several shuffle), the hold time, backdrop and date, Refresh Now, Sign In and Out, Preview.
+- A settings window: tick the effects you want (several shuffle), the hold time, backdrop and date, whether to show everything, only photos with people in them, or people and scenery, Refresh Now, Sign In and Out, Preview.
 
 Coming: rules such as Evie on her birthday and the family at Christmas, On This Day, and Alexa requests.
 

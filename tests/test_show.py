@@ -91,3 +91,74 @@ def test_the_page_has_its_live_hooks():
     for needle in ("pywebviewready", "pywebview.api.next", "pywebview.api.settings", "pywebview.api.quit"):
         assert needle in html
     assert "/*PHOTOS*/[]" in html  # the mock-up build still has its hook
+
+
+def test_show_setting_becomes_a_rule():
+    from photos import Rule
+    from show import rule_from
+    assert rule_from({"show": "everything"}) is None
+    assert rule_from({"show": "people"}) == Rule(faces=True)
+    assert rule_from({"show": "people_and_scenery"}) == Rule(faces=True, scenery=True)
+    r = rule_from({"show": "people"}, Rule(people=("Evie",)))
+    assert r.people == ("Evie",) and r.faces and not r.scenery
+
+
+def test_feeder_says_so_when_no_photo_matches(lib):
+    from photos import Rule
+    am = filled(lib)
+    feeder = Feeder(lib, lambda: am, rule=Rule(faces=True))
+    assert feeder.one() is None
+    assert feeder.message() == show.NONE_MATCH
+
+
+def test_feeder_survives_an_error_and_keeps_going(lib):
+    am = filled(lib)
+    feeder = Feeder(lib, lambda: am, ahead=1)
+    calls = {"n": 0}
+    real_one = feeder.one
+
+    def flaky():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("boom")
+        return real_one()
+    feeder.one = flaky
+    import threading, time as _t
+    show.time.sleep = lambda s: None  # no five-second wait in the test
+    try:
+        t = threading.Thread(target=feeder.fill, daemon=True)
+        t.start()
+        item = feeder.ready.get(timeout=5)
+        feeder.stop.set()
+        assert item["src"].endswith(".jpg") and calls["n"] >= 2
+    finally:
+        show.time.sleep = _t.sleep
+
+
+def test_feeder_tries_amazon_again_after_a_while(lib):
+    am = filled(lib)
+    clock = {"t": 0.0}
+    attempts = {"n": 0}
+
+    def opener():
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise AuthError("down")
+        return am
+    feeder = Feeder(lib, opener, now=lambda: clock["t"])
+    assert feeder.one() is None and feeder.offline  # nothing cached, Amazon down
+    clock["t"] = 100
+    assert feeder.one() is None and attempts["n"] == 1  # too soon to try again
+    clock["t"] = 400
+    assert feeder.one() is not None and not feeder.offline and attempts["n"] == 2
+
+
+def test_thumbnail_fails_fast_for_the_show():
+    from amazon import Amazon, AmazonError
+    from fakes import fake_transport
+    am = Amazon({"session-id": "1", "ubid-acbuk": "2", "at-acbuk": "3"}, transport=fake_transport([node(1)], throttle=99))
+    waits = []
+    am.sleep = waits.append
+    with pytest.raises(AmazonError):
+        am.thumbnail("node0001", "AOWNER1")
+    assert len(waits) == 2  # one retry, then give up

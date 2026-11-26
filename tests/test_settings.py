@@ -13,6 +13,9 @@ def test_bad_values_are_put_right():
     assert s["effects"] == ["prints"]
     assert s["hold"] == 120
     assert s["backdrop"] is False and s["caption"] is True
+    assert s["show"] == "everything"
+    assert clean({"show": "people"})["show"] == "people"
+    assert clean({"show": "cats"})["show"] == "everything"
 
 
 def test_no_known_effect_keeps_all_four():
@@ -22,8 +25,8 @@ def test_no_known_effect_keeps_all_four():
 
 def test_round_trip(tmp_path):
     path = tmp_path / "settings.json"
-    save({"effects": ["fade", "drift"], "hold": 12, "backdrop": False, "caption": True}, path)
-    assert load(path) == {"effects": ["fade", "drift"], "hold": 12, "backdrop": False, "caption": True}
+    save({"effects": ["fade", "drift"], "hold": 12, "backdrop": False, "caption": True, "show": "people_and_scenery"}, path)
+    assert load(path) == {"effects": ["fade", "drift"], "hold": 12, "backdrop": False, "caption": True, "show": "people_and_scenery"}
     assert json.loads(path.read_text())["hold"] == 12
 
 

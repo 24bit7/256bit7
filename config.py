@@ -15,7 +15,7 @@ from pathlib import Path
 
 import settings as settings_mod
 import signin
-from photos import MEGABYTE, Library
+from photos import MEGABYTE, Library, Rule
 
 import paths
 
@@ -51,6 +51,8 @@ def status(lib, jar_path, cache_dir, now=None):
         "signed_in": signed_in(jar_path),
         "photos": photos,
         "people": len(lib.people()),
+        "with_faces": lib.with_faces(),
+        "with_scenery": lib.count(Rule(faces=True, scenery=True)),
         "tags": len(lib.tags()),
         "refreshed": when(lib.refreshed(), now),
         "cache_mb": round(lib.cache_bytes() / 1_000_000),

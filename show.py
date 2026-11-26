@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from amazon import AmazonError
-from photos import Library
+from photos import Library, Rule
 
 import paths
 
@@ -22,12 +22,23 @@ PAGE = paths.UI / "effects.html"
 AHEAD = 2
 REFRESH_EVERY = timedelta(days=1)
 TRIES = 5  # photos to try for one that can be shown
+RETRY_ONLINE = 300  # seconds offline before trying Amazon again
 SIGN_IN = "Sign in to Amazon Photos in 256bit7 Settings."
 FETCHING = "Fetching your photos."
+NONE_MATCH = "No photos match. Check the ticks in 256bit7 Settings."
 
 
 def file_url(path):
     return Path(path).resolve().as_uri()
+
+
+def rule_from(settings, rule=None):
+    """The show's rule: whatever was asked for, narrowed by the Show setting."""
+    show = settings.get("show", "everything")
+    if show in ("people", "people_and_scenery"):
+        rule = rule or Rule()
+        return Rule(rule.span, rule.people, rule.tags, faces=True, scenery=(show == "people_and_scenery"))
+    return rule
 
 
 def refresh_due(lib, now=None):
@@ -39,7 +50,7 @@ class Feeder:
     """Picks photos and makes sure their screen-sized copies are on disk, a couple
     ahead, on its own thread. All use of the Library happens on that thread."""
 
-    def __init__(self, lib, open_amazon, rule=None, ahead=AHEAD, log=None):
+    def __init__(self, lib, open_amazon, rule=None, ahead=AHEAD, log=None, now=None):
         self.lib = lib
         self.open_amazon = open_amazon
         self.rule = rule
@@ -47,7 +58,10 @@ class Feeder:
         self.stop = threading.Event()
         self.amazon = None
         self.offline = False
+        self.offline_since = None
+        self.now = now or time.monotonic
         self.log = log or (lambda msg: None)
+        self.served = 0
 
     def start(self):
         threading.Thread(target=self.fill, daemon=True).start()
@@ -55,7 +69,11 @@ class Feeder:
 
     def fill(self):
         while not self.stop.is_set():
-            item = self.one()
+            try:
+                item = self.one()
+            except Exception as e:  # whatever it is, the show must go on
+                self.log(f"feeder: {type(e).__name__}: {e}")
+                item = None
             if item is None:
                 time.sleep(5)
                 continue
@@ -67,20 +85,35 @@ class Feeder:
                     pass
         self.close()
 
+    def go_offline(self, why):
+        if not self.offline:
+            self.log(f"offline, cached photos only: {why}")
+        self.offline = True
+        self.offline_since = self.now()
+        if self.amazon is not None:
+            try:
+                self.amazon.close()
+            except Exception:
+                pass
+            self.amazon = None
+
     def client(self):
-        """Amazon, opened once; None while it can't be reached (cached photos only)."""
+        """Amazon, opened once; None while it can't be reached (cached photos only).
+        After a while offline it is tried again."""
+        if self.offline and self.now() - self.offline_since >= RETRY_ONLINE:
+            self.offline = False
+            self.log("trying Amazon again")
         if self.amazon is None and not self.offline:
             try:
                 self.amazon = self.open_amazon()
             except Exception as e:
-                self.offline = True
-                self.log(f"Amazon not available: {e}")
+                self.go_offline(str(e))
         return self.amazon
 
     def one(self):
         """The next photo to show, as the page wants it, or None if nothing can be shown yet."""
         among = None
-        if self.offline:
+        if self.offline and self.client() is None:
             among = {p.id for p in self.lib.all(self.rule) if self.lib.cached_path(p).exists()}
             if not among:
                 return None
@@ -93,17 +126,22 @@ class Feeder:
                 try:
                     path = self.lib.path(p, am)
                 except AmazonError as e:
-                    self.log(f"fetch failed for {p.id}: {e}")
-                    self.offline = True
-                    self.amazon = None
+                    self.go_offline(f"fetch failed for {p.id}: {e}")
                     continue
             self.lib.mark_shown(p)
+            self.served += 1
+            if self.served % 10 == 0:
+                self.log(f"feeder: {self.served} photos served, {'offline' if self.offline else 'online'}")
             return {"src": file_url(path), "taken": p.taken, "name": p.name, "id": p.id}
         return None
 
     def message(self):
         """Why nothing is showing, for the page."""
-        return SIGN_IN if self.offline else FETCHING
+        if self.offline:
+            return SIGN_IN
+        if self.rule and not self.lib.count(self.rule):
+            return NONE_MATCH
+        return FETCHING
 
     def close(self):
         if self.amazon is not None:
@@ -163,7 +201,7 @@ def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=N
     import webview  # here, so the tests never load it
 
     lib = Library(db, photos_dir)
-    feeder = Feeder(lib, open_amazon, rule, log=log).start()
+    feeder = Feeder(lib, open_amazon, rule_from(settings, rule), log=log).start()
     refresh_in_background(db, photos_dir, open_amazon, log)
     api = Api(feeder, settings)
     window = webview.create_window("256bit7", file_url(PAGE), js_api=api, fullscreen=fullscreen,
