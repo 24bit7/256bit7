@@ -44,6 +44,19 @@
   .prints i { background: #2a2420; }
   .prints i::after { content: ""; position: absolute; left: 10px; top: 5px; width: 22px; height: 18px; background: #fff; transform: rotate(-8deg); box-shadow: 1px 1px 3px #000; }
   .prints i::before { content: ""; position: absolute; left: 16px; top: 8px; width: 22px; height: 18px; background: #fff; transform: rotate(6deg); box-shadow: 1px 1px 3px #000; }
+  .wipe i { background: linear-gradient(90deg, #a56 0 40%, #468 40%); }
+  .split i { background: linear-gradient(90deg, #468 0 30%, #a56 30% 70%, #468 70%); }
+  .clock i { background: conic-gradient(#a56 0 230deg, #468 230deg); }
+  .zoom i { background: radial-gradient(circle at 50% 50%, #a56 0 9px, #468 10px); }
+  .cube i { background: linear-gradient(90deg, #468 0 55%, #7a3f4f 55%); }
+  .cube i::after { content: ""; position: absolute; left: 55%; top: 0; bottom: 0; right: 0; background: linear-gradient(90deg, rgba(0,0,0,.45), transparent); }
+  .flip i { background: #a56; transform: perspective(60px) rotateY(40deg); }
+  .doors i { background: #a56; }
+  .doors i::before, .doors i::after { content: ""; position: absolute; top: 0; bottom: 0; width: 38%; background: #468; }
+  .doors i::before { left: 0; transform-origin: left; transform: perspective(60px) rotateY(35deg); }
+  .doors i::after { right: 0; transform-origin: right; transform: perspective(60px) rotateY(-35deg); }
+  .blinds i { background: repeating-linear-gradient(180deg, #a56 0 4px, #468 4px 7px); }
+  .checkerboard i { background: conic-gradient(#a56 25%, #468 0 50%, #a56 0 75%, #468 0) 0 0 / 14px 14px; }
   .btn { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: #30343d; color: var(--text); font: inherit; cursor: pointer; }
   .btn:disabled { opacity: .5; cursor: default; }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: #241c05; font-weight: 600; }
@@ -102,7 +115,16 @@
       <div class="row pick" data-fx="fade"><span class="tick on">✓</span><span class="swatch fade"><i></i></span><span class="lbl">Fade<small>One photo melts into the next.</small></span></div>
       <div class="row pick" data-fx="slide"><span class="tick on">✓</span><span class="swatch slide"><i></i></span><span class="lbl">Slide<small>The next photo pushes in from the side.</small></span></div>
       <div class="row pick" data-fx="drift"><span class="tick on">✓</span><span class="swatch drift"><i></i></span><span class="lbl">Drift<small>A slow zoom and pan under a crossfade.</small></span></div>
-      <div class="row pick" data-fx="prints"><span class="tick on">✓</span><span class="swatch prints"><i></i></span><span class="lbl">Prints<small>Framed prints pile up on a dark table, the date in the margin.</small></span></div>
+      <div class="row pick" data-fx="prints"><span class="tick on">✓</span><span class="swatch prints"><i></i></span><span class="lbl">Prints<small>Framed prints pile up on a dark table, the date in the margin. In a mix, five prints then on to the next effect.</small></span></div>
+      <div class="row pick" data-fx="wipe"><span class="tick on">✓</span><span class="swatch wipe"><i></i></span><span class="lbl">Wipe<small>Drawn on from the left.</small></span></div>
+      <div class="row pick" data-fx="split"><span class="tick on">✓</span><span class="swatch split"><i></i></span><span class="lbl">Split<small>Opens out from a line down the middle.</small></span></div>
+      <div class="row pick" data-fx="clock"><span class="tick on">✓</span><span class="swatch clock"><i></i></span><span class="lbl">Clock<small>A sweep round from twelve.</small></span></div>
+      <div class="row pick" data-fx="zoom"><span class="tick on">✓</span><span class="swatch zoom"><i></i></span><span class="lbl">Zoom<small>The new photo grows out of the middle.</small></span></div>
+      <div class="row pick" data-fx="cube"><span class="tick on">✓</span><span class="swatch cube"><i></i></span><span class="lbl">Cube<small>The screen is one face of a box that turns.</small></span></div>
+      <div class="row pick" data-fx="flip"><span class="tick on">✓</span><span class="swatch flip"><i></i></span><span class="lbl">Flip<small>A card turned over.</small></span></div>
+      <div class="row pick" data-fx="doors"><span class="tick on">✓</span><span class="swatch doors"><i></i></span><span class="lbl">Doors<small>The old photo swings open in two halves.</small></span></div>
+      <div class="row pick" data-fx="blinds"><span class="tick on">✓</span><span class="swatch blinds"><i></i></span><span class="lbl">Blinds<small>Strips, top to bottom.</small></span></div>
+      <div class="row pick" data-fx="checkerboard"><span class="tick on">✓</span><span class="swatch checkerboard"><i></i></span><span class="lbl">Checkerboard<small>Squares, left to right.</small></span></div>
     </div>
     <p class="note">Tick one to run it. Tick several and it shuffles between them.</p>
 

@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>256bit7 Effects</title>
+<style>
+  @property --ang { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+  :root { --t: 1100ms; }
+  html, body { margin: 0; height: 100%; background: #000; color: #eee; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  #backdrop { position: fixed; inset: -6%; background: center / cover no-repeat; filter: blur(28px) brightness(.55); }
+  #stage { position: fixed; inset: 0; perspective: 1800px; }
+  .slide { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; will-change: transform, opacity, clip-path; }
+
+  /* Fade, as today, so the new ones can be compared against it */
+  .fade .slide { transition: opacity var(--t) ease; }
+  .fade .slide.in { opacity: 1; }
+
+  /* Wipe: the new photo is drawn on from the left */
+  .wipe .slide { opacity: 1; clip-path: inset(0 100% 0 0); transition: clip-path var(--t) ease-in-out; }
+  .wipe .slide.in, .wipe .slide.out { clip-path: inset(0); }
+
+  /* Split: opens from a line down the middle */
+  .split .slide { opacity: 1; clip-path: inset(0 50%); transition: clip-path var(--t) ease-in-out; }
+  .split .slide.in, .split .slide.out { clip-path: inset(0); }
+
+  /* Clock: a sweep round from twelve */
+  .clock .slide { opacity: 1; -webkit-mask-image: conic-gradient(#000 var(--ang), transparent 0); mask-image: conic-gradient(#000 var(--ang), transparent 0);
+    transition: --ang var(--t) linear; }
+  .clock .slide.in, .clock .slide.out { --ang: 360deg; }
+
+  /* Zoom: the new photo grows out of the middle while the old one grows past the edges */
+  .zoom .slide { transition: transform var(--t) ease, opacity var(--t) ease; transform: scale(.3); }
+  .zoom .slide.in { opacity: 1; transform: scale(1); }
+  .zoom .slide.out { opacity: 0; transform: scale(1.5); }
+
+  /* Cube: the screen is one face of a box that turns */
+  .cube .slide { opacity: 1; transform-origin: 50% 50% -50vw; transform: rotateY(90deg); transition: transform var(--t) ease-in-out; backface-visibility: hidden; }
+  .cube .slide.in { transform: rotateY(0); }
+  .cube .slide.out { transform: rotateY(-90deg); }
+
+  /* Flip: a card turned over */
+  .flip .slide { opacity: 1; transform: rotateY(-180deg); transition: transform var(--t) ease-in-out; backface-visibility: hidden; }
+  .flip .slide.in { transform: rotateY(0); }
+  .flip .slide.out { transform: rotateY(180deg); }
+
+  /* Doors: the old photo swings open in two halves. The new one is already behind it. */
+  .doors .slide { opacity: 1; }
+  .door { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transition: transform 1200ms ease-in, opacity 1200ms ease-in; backface-visibility: hidden; }
+  .door.left { clip-path: inset(0 50% 0 0); transform-origin: left center; }
+  .door.right { clip-path: inset(0 0 0 50%); transform-origin: right center; }
+  .door.left.open { transform: rotateY(-110deg); opacity: .2; }
+  .door.right.open { transform: rotateY(110deg); opacity: .2; }
+
+  /* Blinds and Checkerboard: the new photo arrives in strips or squares. Each tile shows its own slice of the
+     photo (a fixed background is laid out against the whole screen) and is unclipped on a short delay. */
+  .blinds .slide, .checkerboard .slide { opacity: 1; }
+  .tiles { position: absolute; inset: 0; }
+  .tile { position: absolute; background: center / contain no-repeat fixed; clip-path: inset(0 100% 0 0); transition: clip-path 520ms ease-in-out; }
+  .blinds .tile { clip-path: inset(0 0 100% 0); }
+  .tile.in { clip-path: inset(0); }
+
+  #caption { position: fixed; left: 28px; bottom: 28px; font-size: 20px; text-shadow: 0 1px 3px rgba(0,0,0,.9), 0 0 18px rgba(0,0,0,.6); }
+  #caption small { display: block; font-size: 13px; color: #bbb; margin-top: 2px; }
+  #bar { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; flex-wrap: wrap; justify-content: center;
+         background: rgba(20,20,24,.78); border: 1px solid #444; border-radius: 999px; padding: 6px 10px; backdrop-filter: blur(6px); }
+  #bar button { background: transparent; color: #ccc; border: 1px solid transparent; border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 13px; cursor: pointer; }
+  #bar button:hover { border-color: #666; }
+  #bar button.active { background: #e3b341; color: #1b1d22; font-weight: 600; }
+  #bar button.auto.on { border-color: #6fcf97; color: #6fcf97; }
+  #note { position: fixed; right: 28px; bottom: 28px; font-size: 13px; color: #bbb; text-align: right; max-width: 36vw; text-shadow: 0 1px 3px #000; }
+</style>
+</head>
+<body class="fade">
+<div id="backdrop"></div>
+<div id="stage"></div>
+<div id="caption"></div>
+<div id="bar"></div>
+<div id="note">Nine effects from PowerPoint's list, done in CSS so they run smoothly on the TV. Auto steps through them, each shown twice so you see the change from a photo and not from black. Click a name to hold on it. Space pauses.</div>
+<script>
+// Stand-in photos: painted scenes, so nothing of yours leaves the PC. Three landscape, one portrait, one square.
+function scene(w, h, sky, land, sun) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  const s = g.createLinearGradient(0, 0, 0, h); s.addColorStop(0, sky[0]); s.addColorStop(1, sky[1]); g.fillStyle = s; g.fillRect(0, 0, w, h);
+  g.fillStyle = sun; g.beginPath(); g.arc(w * .72, h * .36, Math.min(w, h) * .09, 0, 7); g.fill();
+  for (let i = 0; i < 3; i++) {
+    g.fillStyle = land[i]; g.beginPath(); g.moveTo(0, h);
+    for (let x = 0; x <= w; x += w / 8) g.lineTo(x, h * (.55 + i * .12) + Math.sin(x / w * 6 + i) * h * .06);
+    g.lineTo(w, h); g.fill();
+  }
+  // a couple of figures, so the "people" shows are honest
+  g.fillStyle = '#1b1d22';
+  for (const fx of [.3, .36]) { g.beginPath(); g.arc(w * fx, h * .72, h * .03, 0, 7); g.fill(); g.fillRect(w * fx - h * .022, h * .75, h * .044, h * .13); }
+  g.fillStyle = 'rgba(255,255,255,.75)'; g.font = `${Math.round(h * .05)}px Segoe UI`; g.fillText(`${w} × ${h}`, w * .04, h * .1);
+  return c.toDataURL('image/jpeg', .85);
+}
+const PHOTOS = [
+  scene(1600, 900, ['#2b4f81', '#f2b37a'], ['#5d7a4a', '#3d5a35', '#24351f'], '#ffd27a'),
+  scene(900, 1600, ['#1a1f3a', '#7a4a7a'], ['#4a3a5a', '#2f2540', '#1a1426'], '#ffe9c2'),
+  scene(1600, 900, ['#7fc1e8', '#e8f3fa'], ['#c9b48a', '#a28d61', '#6f5c3b'], '#fff6c8'),
+  scene(1200, 1200, ['#0e2a3a', '#2f8aa2'], ['#2a6a5a', '#1f4e44', '#13322c'], '#ffd9a0'),
+  scene(1600, 900, ['#3a2a1a', '#e07040'], ['#7a3a2a', '#4a241a', '#2a140e'], '#ffb060'),
+];
+const EFFECTS = ['fade', 'wipe', 'split', 'clock', 'zoom', 'cube', 'flip', 'doors', 'blinds', 'checkerboard'];
+const BLURB = {
+  fade: 'Today\'s crossfade, for comparison.',
+  wipe: 'Drawn on from the left, like a page turning.',
+  split: 'Opens out from a line down the middle.',
+  clock: 'A sweep round from twelve.',
+  zoom: 'The new photo grows out of the middle; the old grows past the edges.',
+  cube: 'The screen is one face of a box that turns.',
+  flip: 'A card turned over.',
+  doors: 'The old photo swings open in two halves on the new one.',
+  blinds: 'Strips, top to bottom.',
+  checkerboard: 'Squares, left to right, alternate rows half a beat behind.',
+};
+const stage = document.getElementById('stage'), backdrop = document.getElementById('backdrop'), caption = document.getElementById('caption'), bar = document.getElementById('bar');
+let fx = 'fade', current = null, idx = 0, auto = true, timer = null, step = 0;
+
+function tileReveal(p, kind) {
+  const old = current;
+  const img = document.createElement('img'); img.className = 'slide'; img.src = p.src; img.style.opacity = '0';
+  stage.appendChild(img); current = img;
+  const box = document.createElement('div'); box.className = 'tiles'; stage.appendChild(box);
+  const cols = kind === 'blinds' ? 1 : 8, rows = kind === 'blinds' ? 10 : 5, tiles = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const t = document.createElement('div'); t.className = 'tile';
+    t.style.cssText = `left:${c * 100 / cols}%;top:${r * 100 / rows}%;width:${100 / cols + .1}%;height:${100 / rows + .1}%;background-image:url("${p.src}")`;
+    t.style.transitionDelay = (kind === 'blinds' ? r * 70 : c * 95 + ((r + c) % 2) * 48) + 'ms';
+    box.appendChild(t); tiles.push(t);
+  }
+  requestAnimationFrame(() => requestAnimationFrame(() => tiles.forEach(t => t.classList.add('in'))));
+  setTimeout(() => { img.style.opacity = '1'; box.remove(); if (old) old.remove(); }, 1500);
+}
+
+function doors(p) {
+  const old = current;
+  const img = document.createElement('img'); img.className = 'slide in'; img.src = p.src;
+  stage.appendChild(img); current = img;
+  if (!old) return;
+  const halves = ['left', 'right'].map(side => { const d = document.createElement('img'); d.className = 'door ' + side; d.src = old.src; stage.appendChild(d); return d; });
+  old.remove();
+  requestAnimationFrame(() => requestAnimationFrame(() => halves.forEach(d => d.classList.add('open'))));
+  setTimeout(() => halves.forEach(d => d.remove()), 1400);
+}
+
+function show(p) {
+  backdrop.style.backgroundImage = `url("${p.src}")`;
+  if (fx === 'blinds' || fx === 'checkerboard') return tileReveal(p, fx);
+  if (fx === 'doors') return doors(p);
+  const img = document.createElement('img'); img.className = 'slide'; img.src = p.src;
+  stage.appendChild(img);
+  const old = current; current = img;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    img.classList.add('in');
+    if (old) { old.classList.remove('in'); old.classList.add('out'); setTimeout(() => old.remove(), 1800); }
+  }));
+}
+
+function setFx(name, fromAuto) {
+  if (!fromAuto) { auto = false; step = 0; }
+  if (name !== fx) { fx = name; document.body.className = name; }
+  document.querySelectorAll('#bar [data-fx]').forEach(b => b.classList.toggle('active', b.dataset.fx === name));
+  bar.querySelector('.auto').classList.toggle('on', auto);
+  next();
+}
+
+function next() {
+  clearTimeout(timer);
+  idx = (idx + 1) % PHOTOS.length;
+  show({ src: PHOTOS[idx] });
+  const n = EFFECTS.indexOf(fx) + 1;
+  caption.innerHTML = `${fx[0].toUpperCase() + fx.slice(1)} <small>${BLURB[fx]} ${auto ? `${n} of ${EFFECTS.length}.` : ''}</small>`;
+  timer = setTimeout(() => {
+    if (auto) { step++; if (step % 2 === 0) { fx = EFFECTS[(EFFECTS.indexOf(fx) + 1) % EFFECTS.length]; document.body.className = fx; } setFx(fx, true); }
+    else next();
+  }, 3200);
+}
+
+EFFECTS.forEach(e => { const b = document.createElement('button'); b.dataset.fx = e; b.textContent = e[0].toUpperCase() + e.slice(1); b.onclick = () => setFx(e); bar.appendChild(b); });
+const ab = document.createElement('button'); ab.className = 'auto on'; ab.textContent = 'Auto'; ab.onclick = () => { auto = !auto; step = 0; setFx(fx, true); }; bar.appendChild(ab);
+document.addEventListener('keydown', e => { if (e.key === ' ') { e.preventDefault(); if (timer) { clearTimeout(timer); timer = null; } else next(); } if (e.key === 'ArrowRight') next(); });
+show({ src: PHOTOS[0] });
+setFx('fade', true);
+</script>
+</body>
+</html>

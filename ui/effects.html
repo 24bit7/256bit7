@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>256bit7 Effects</title>
 <style>
+  @property --ang { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
   :root {
     --bg: #0b0b0d;
     --table: #17171b;
@@ -14,13 +15,14 @@
     --accent: #e8c547;
     --fade: 1500ms;
     --slide: 900ms;
+    --fx: 1100ms;
   }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
     font: 15px/1.4 system-ui, "Segoe UI", sans-serif; overflow: hidden; }
   #backdrop { position: fixed; inset: -6%; background: center / cover no-repeat;
     filter: blur(28px) brightness(.55); opacity: 0; transition: opacity var(--fade) ease; }
   #backdrop.on { opacity: 1; }
-  #stage { position: fixed; inset: 0; }
+  #stage { position: fixed; inset: 0; perspective: 1800px; }
   .slide { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
     opacity: 0; will-change: transform, opacity; }
 
@@ -40,6 +42,53 @@
     from { transform: scale(1.06) translate(var(--x0), var(--y0)); }
     to   { transform: scale(1.16) translate(var(--x1), var(--y1)); }
   }
+
+  /* Wipe: the new photo is drawn on from the left */
+  .wipe .slide { opacity: 1; clip-path: inset(0 100% 0 0); transition: clip-path var(--fx) ease-in-out; }
+  .wipe .slide.in, .wipe .slide.out { clip-path: inset(0); }
+
+  /* Split: opens from a line down the middle */
+  .split .slide { opacity: 1; clip-path: inset(0 50%); transition: clip-path var(--fx) ease-in-out; }
+  .split .slide.in, .split .slide.out { clip-path: inset(0); }
+
+  /* Clock: a sweep round from twelve */
+  .clock .slide { opacity: 1; -webkit-mask-image: conic-gradient(#000 var(--ang), transparent 0);
+    mask-image: conic-gradient(#000 var(--ang), transparent 0); transition: --ang var(--fx) linear; }
+  .clock .slide.in, .clock .slide.out { --ang: 360deg; }
+
+  /* Zoom: the new photo grows out of the middle while the old one grows past the edges */
+  .zoom .slide { transition: transform var(--fx) ease, opacity var(--fx) ease; transform: scale(.3); }
+  .zoom .slide.in { opacity: 1; transform: scale(1); }
+  .zoom .slide.out { opacity: 0; transform: scale(1.5); }
+
+  /* Cube: the screen is one face of a box that turns */
+  .cube .slide { opacity: 1; transform-origin: 50% 50% -50vw; transform: rotateY(90deg);
+    transition: transform var(--fx) ease-in-out; backface-visibility: hidden; }
+  .cube .slide.in { transform: rotateY(0); }
+  .cube .slide.out { transform: rotateY(-90deg); }
+
+  /* Flip: a card turned over */
+  .flip .slide { opacity: 1; transform: rotateY(-180deg); transition: transform var(--fx) ease-in-out; backface-visibility: hidden; }
+  .flip .slide.in { transform: rotateY(0); }
+  .flip .slide.out { transform: rotateY(180deg); }
+
+  /* Doors: the old photo swings open in two halves; the new one is already behind it */
+  .doors .slide { opacity: 1; }
+  .door { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+    transition: transform 1200ms ease-in, opacity 1200ms ease-in; backface-visibility: hidden; }
+  .door.left { clip-path: inset(0 50% 0 0); transform-origin: left center; }
+  .door.right { clip-path: inset(0 0 0 50%); transform-origin: right center; }
+  .door.left.open { transform: rotateY(-110deg); opacity: .2; }
+  .door.right.open { transform: rotateY(110deg); opacity: .2; }
+
+  /* Blinds and Checkerboard: the new photo arrives in strips or squares. Each tile shows its own slice
+     (a fixed background is laid out against the whole screen) and is unclipped on a short delay. */
+  .blinds .slide, .checkerboard .slide { opacity: 1; }
+  .tiles { position: absolute; inset: 0; }
+  .tile { position: absolute; background: center / contain no-repeat fixed; clip-path: inset(0 100% 0 0);
+    transition: clip-path 520ms ease-in-out; }
+  .blinds .tile { clip-path: inset(0 0 100% 0); }
+  .tile.in { clip-path: inset(0); }
 
   /* Prints: framed photos dropped on a dark table */
   #table { position: fixed; inset: 0; display: none;
@@ -85,12 +134,21 @@
 <div id="stage"></div>
 <div id="table"></div>
 <div id="caption"></div>
-<div id="help">Keys: 1 to 4 pick an effect, space pauses, right arrow skips, B backdrop, C caption, F full screen</div>
+<div id="help">Keys: 1 to 4 pick the first effects, space pauses, right arrow skips, B backdrop, C caption, F full screen</div>
 <div id="bar">
   <button data-fx="fade" class="active">Fade <span class="key">1</span></button>
   <button data-fx="slide-fx">Slide <span class="key">2</span></button>
   <button data-fx="drift">Drift <span class="key">3</span></button>
   <button data-fx="prints">Prints <span class="key">4</span></button>
+  <button data-fx="wipe">Wipe</button>
+  <button data-fx="split">Split</button>
+  <button data-fx="clock">Clock</button>
+  <button data-fx="zoom">Zoom</button>
+  <button data-fx="cube">Cube</button>
+  <button data-fx="flip">Flip</button>
+  <button data-fx="doors">Doors</button>
+  <button data-fx="blinds">Blinds</button>
+  <button data-fx="checkerboard">Checkerboard</button>
   <span class="sep"></span>
   <select id="hold" title="Seconds per photo">
     <option value="4">4 s</option><option value="6" selected>6 s</option><option value="10">10 s</option><option value="20">20 s</option>
@@ -109,8 +167,13 @@
 // and for each photo, hides the bar and the cursor, and quits on any input.
 const PHOTOS = /*PHOTOS*/[];
 const live = { on: false, settings: null, count: 0 };
-const FX_NAMES = { fade: 'fade', slide: 'slide-fx', drift: 'drift', prints: 'prints' };
+const FX_NAMES = { fade: 'fade', slide: 'slide-fx', drift: 'drift', prints: 'prints', wipe: 'wipe', split: 'split', clock: 'clock',
+  zoom: 'zoom', cube: 'cube', flip: 'flip', doors: 'doors', blinds: 'blinds', checkerboard: 'checkerboard' };
 const SWITCH_EVERY = 8;  // photos per effect when several are ticked
+const PRINTS_IN_MIX = 5;  // Prints is a short interlude in the mix: five prints, then a hard cut (Ben, 26 Nov 2026)
+const TILED = { blinds: [1, 10], checkerboard: [8, 5] };  // columns, rows
+let sinceSwitch = 0;
+function runLength() { return fx === 'prints' ? PRINTS_IN_MIX : SWITCH_EVERY; }
 let last = null;
 if (!PHOTOS.length) document.body.classList.add('live');
 
@@ -145,8 +208,11 @@ function setFx(name) {
 }
 
 function pickFx() {
+  // a different effect from the one running, when there's a choice, so Prints' five always end in a cut
   const list = (live.settings.effects || []).map(e => FX_NAMES[e]).filter(Boolean);
-  return list.length ? list[Math.floor(Math.random() * list.length)] : 'fade';
+  const others = list.filter(f => f !== fx);
+  const from = others.length ? others : list;
+  return from.length ? from[Math.floor(Math.random() * from.length)] : 'fade';
 }
 
 async function next(immediate) {
@@ -161,10 +227,13 @@ async function next(immediate) {
     }
     live.count++;
     if (live.count % 10 === 0) note('shown ' + live.count + ' photos, now ' + fx);
-    if (live.count % SWITCH_EVERY === 0 && live.settings.effects.length > 1) {
+    // sinceSwitch counts the photos shown in the running effect, so the check comes before this one is counted
+    if (sinceSwitch >= runLength() && live.settings.effects.length > 1) {
+      sinceSwitch = 0;
       const f = pickFx();
       if (f !== fx) applyFx(f, fx !== 'prints' && f !== 'prints');
     }
+    sinceSwitch++;
   } else {
     if (!PHOTOS.length) return;
     idx = (idx + 1) % PHOTOS.length;
@@ -187,11 +256,50 @@ async function startLive() {
 }
 window.addEventListener('pywebviewready', startLive);
 
-function showSlide(p) {
+function newSlide(p) {
   const img = document.createElement('img');
   img.className = 'slide'; img.src = p.src; img.alt = '';
   img.onerror = () => note('image failed: ' + p.src);
   img.onload = () => { if (live.on && live.count <= 2) note('showing ' + p.name + ' ' + img.naturalWidth + 'x' + img.naturalHeight + ' as ' + fx); };
+  return img;
+}
+
+function tileReveal(p) {
+  // Blinds and Checkerboard: tiles over the old photo, each showing its slice of the new one, then the plain slide takes over
+  const old = current;
+  const img = newSlide(p); img.style.opacity = '0';
+  stage.appendChild(img); current = img;
+  const box = document.createElement('div'); box.className = 'tiles'; stage.appendChild(box);
+  const [cols, rows] = TILED[fx], tiles = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const t = document.createElement('div'); t.className = 'tile';
+    t.style.cssText = `left:${c * 100 / cols}%;top:${r * 100 / rows}%;width:${100 / cols + .1}%;height:${100 / rows + .1}%;background-image:url("${p.src}")`;
+    t.style.transitionDelay = (fx === 'blinds' ? r * 70 : c * 95 + ((r + c) % 2) * 48) + 'ms';
+    box.appendChild(t); tiles.push(t);
+  }
+  requestAnimationFrame(() => requestAnimationFrame(() => tiles.forEach(t => t.classList.add('in'))));
+  setTimeout(() => { img.style.opacity = '1'; box.remove(); if (old) old.remove(); }, 1500);
+}
+
+function swingDoors(p) {
+  // Doors: the new photo goes straight up, the old one is split in two and swung open over it
+  const old = current;
+  const img = newSlide(p); img.classList.add('in');
+  stage.appendChild(img); current = img;
+  if (!old) return;
+  const halves = ['left', 'right'].map(side => { const d = document.createElement('img'); d.className = 'door ' + side; d.src = old.src; d.alt = ''; stage.appendChild(d); return d; });
+  old.remove();
+  requestAnimationFrame(() => requestAnimationFrame(() => halves.forEach(d => d.classList.add('open'))));
+  setTimeout(() => halves.forEach(d => d.remove()), 1400);
+}
+
+function showSlide(p) {
+  if (useBackdrop) backdrop.style.backgroundImage = `url("${p.src}")`;
+  caption.textContent = dateOf(p);
+  caption.classList.toggle('on', useCaption && !!caption.textContent);
+  if (TILED[fx]) return tileReveal(p);
+  if (fx === 'doors') return swingDoors(p);
+  const img = newSlide(p);
   if (fx === 'drift') {
     img.style.setProperty('--hold', (holdMs() + 2000) + 'ms');
     img.style.setProperty('--x0', rnd(-2, 2) + '%'); img.style.setProperty('--y0', rnd(-2, 2) + '%');
@@ -203,9 +311,6 @@ function showSlide(p) {
     img.classList.add('in');
     if (old) { old.classList.remove('in'); old.classList.add('out'); setTimeout(() => old.remove(), 1800); }
   }));
-  if (useBackdrop) backdrop.style.backgroundImage = `url("${p.src}")`;
-  caption.textContent = dateOf(p);
-  caption.classList.toggle('on', useCaption && !!caption.textContent);
 }
 
 function dropPrint(p) {

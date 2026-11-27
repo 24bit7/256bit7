@@ -9,7 +9,7 @@ Early days. What works today, from the command line:
 - Keep only a rolling hundred megabytes of screen-sized copies, about four hundred photos, so a small disk is fine and there's an hour of show if Amazon is down.
 - Pick photos at random, leaning away from ones shown lately, with rules by date, person and tag.
 - Run the show full screen: fade, slide, drift, and prints piling on a table, with a blurred backdrop and the date. Any key, click or real mouse move ends it.
-- A settings window: tick the effects you want (several shuffle), the hold time, backdrop and date, whose account a photo came from before the date ("Jo: 25 December 2023"), On This Day (a photo from today's date in an earlier year every so many photos, held a little longer, "Three years ago today"), whether to show everything, only photos with people in them, or people and scenery, Refresh Now, Sign In and Out, Preview.
+- A settings window: tick the effects you want from thirteen (several shuffle, a new one every eight photos), the hold time, backdrop and date, whose account a photo came from before the date ("Jo: 25 December 2023"), On This Day (a photo from today's date in an earlier year every so many photos, held a little longer, "Three years ago today"), whether to show everything, only photos with people in them, or people and scenery, Refresh Now, Sign In and Out, Preview.
 
 - Birthdays: a date against each person Amazon knows, and on the day it's their photos. Rules for Christmas, Halloween, Guy Fawkes Night and Easter weekend come built in, each editable: photos from those days in earlier years, mixed in or on their own.
 

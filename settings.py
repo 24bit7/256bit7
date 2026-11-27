@@ -19,7 +19,7 @@ from pathlib import Path
 
 import rules as rules_mod
 
-EFFECTS = ("fade", "slide", "drift", "prints")
+EFFECTS = ("fade", "slide", "drift", "prints", "wipe", "split", "clock", "zoom", "cube", "flip", "doors", "blinds", "checkerboard")
 SHOW = ("everything", "people", "people_and_scenery")
 DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption": True, "show": "everything",
             "source": False, "sources": {}, "on_this_day": False, "otd_every": 7, "otd_linger": 15,
