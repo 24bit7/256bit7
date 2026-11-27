@@ -116,6 +116,13 @@ class ConfigApi:
         settings_mod.save(values, self._p["settings"])
         return True
 
+    def text_size(self, size):
+        """Ctrl and the wheel: kept at once, so it holds even if the window is cancelled."""
+        s = settings_mod.load(self._p["settings"])
+        s["text_size"] = size
+        settings_mod.save(s, self._p["settings"])
+        return settings_mod.load(self._p["settings"])["text_size"]
+
     def today(self, values):
         """The Today line for settings not yet saved, as the page edits them."""
         lib = self._lib()

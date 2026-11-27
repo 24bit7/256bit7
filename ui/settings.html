@@ -13,7 +13,9 @@
   body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
          font: 14px/1.45 "Segoe UI", system-ui, sans-serif; display: flex; justify-content: center; padding: 24px 16px;
          -webkit-user-select: none; user-select: none; }
-  body.live { padding: 0; background: var(--win); height: 100vh; min-height: 0; overflow: hidden; }
+  /* the text size: zoom shrinks everything, so the page asks for the window's height divided by it */
+  html.live { zoom: var(--z, 1); }
+  body.live { padding: 0; background: var(--win); height: calc(100vh / var(--z, 1)); min-height: 0; overflow: hidden; }
   .live .win { height: 100%; display: flex; flex-direction: column; }
   .live .body { flex: 1; overflow-y: auto; padding-bottom: 10px; }
   .live .btns { margin: 0; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--win); flex: none; }
@@ -226,7 +228,7 @@ function values() {
            backdrop: isOn($('[data-switch=backdrop]')), caption: isOn($('[data-switch=caption]')),
            show: getShow(), source: isOn($('[data-switch=source]')), sources: sourcesValue(),
            on_this_day: isOn($('[data-switch=on_this_day]')), otd_every: Number($('#otdEvery').value) || 7,
-           otd_linger: Number($('#otdLinger').value) || 15, birthdays: birthdaysValue(), rules: rulesValue() };
+           otd_linger: Number($('#otdLinger').value) || 15, birthdays: birthdaysValue(), rules: rulesValue(), text_size: textSize };
 }
 
 function fill(settings) {
@@ -380,9 +382,28 @@ async function signedIn(saved) {
   if (saved) { msg.textContent = 'Signed in. Indexing your photos.'; $('#refreshBtn').disabled = true; pywebview.api.refresh(); }
 }
 
+// Text size: Ctrl and the wheel, or Ctrl and plus, minus or nought; 80% to start (Ben, 27 Nov 2026)
+let textSize = 0.8;
+function setTextSize(z, keep) {
+  textSize = Math.round(Math.max(0.6, Math.min(1.4, z)) * 10) / 10;
+  document.documentElement.style.setProperty('--z', textSize);
+  if (keep) pywebview.api.text_size(textSize);
+}
+document.addEventListener('wheel', e => {
+  if (!e.ctrlKey || !document.body.classList.contains('live')) return;
+  e.preventDefault(); setTextSize(textSize + (e.deltaY < 0 ? 0.1 : -0.1), true);
+}, { passive: false });
+document.addEventListener('keydown', e => {
+  if (!e.ctrlKey || !document.body.classList.contains('live')) return;
+  const step = { '=': 0.1, '+': 0.1, '-': -0.1 }[e.key];
+  if (step) { e.preventDefault(); setTextSize(textSize + step, true); }
+  else if (e.key === '0') { e.preventDefault(); setTextSize(0.8, true); }
+});
+
 async function startLive() {
-  document.body.classList.add('live');
+  document.body.classList.add('live'); document.documentElement.classList.add('live');
   const r = await pywebview.api.load();
+  setTextSize(r.settings.text_size || 0.8);
   fill(r.settings);
   showStatus(r.status);
   fillSources(r.settings, r.status);

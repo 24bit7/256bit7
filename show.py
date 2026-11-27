@@ -203,6 +203,35 @@ class Feeder:
         self.lib.close()
 
 
+def nudge_cursor(user32=None):
+    """A one-pixel mouse move and back, so WebView2 applies the page's cursor: none.
+
+    It only does that on a mouse move, so the arrow stayed on screen all show
+    (Ben, 27 Nov 2026). SetCursorPos didn't do it reliably; a move sent as input
+    did, every time. Two pixels in all is well under the page's twenty four, so
+    the show doesn't take it for someone moving the mouse."""
+    import ctypes
+    from ctypes import wintypes
+
+    class MOUSEINPUT(ctypes.Structure):
+        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("data", wintypes.DWORD),
+                    ("flags", wintypes.DWORD), ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
+
+    class INPUT(ctypes.Structure):
+        _fields_ = [("type", wintypes.DWORD), ("mi", MOUSEINPUT)]
+
+    try:
+        user32 = user32 or ctypes.windll.user32
+        sent = 0
+        for dx in (1, -1):
+            move = INPUT(0, MOUSEINPUT(dx, 0, 0, 0x0001, 0, 0))  # INPUT_MOUSE, MOUSEEVENTF_MOVE, relative
+            sent += user32.SendInput(1, ctypes.byref(move), ctypes.sizeof(move))
+            time.sleep(0.05)
+        return sent == 2
+    except Exception:
+        return False
+
+
 class Api:
     """What the page can call: pywebview exposes the public methods.
 
@@ -228,6 +257,9 @@ class Api:
 
     def quit(self):
         self._on_quit()
+
+    def hide_cursor(self):
+        self._feeder.log(f"cursor nudged: {nudge_cursor()}")
 
     def log(self, msg):
         """The page's own notes: an image that failed to load, a script error."""

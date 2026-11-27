@@ -169,7 +169,7 @@ const PHOTOS = /*PHOTOS*/[];
 const live = { on: false, settings: null, count: 0 };
 const FX_NAMES = { fade: 'fade', slide: 'slide-fx', drift: 'drift', prints: 'prints', wipe: 'wipe', split: 'split', clock: 'clock',
   zoom: 'zoom', cube: 'cube', flip: 'flip', doors: 'doors', blinds: 'blinds', checkerboard: 'checkerboard' };
-const SWITCH_EVERY = 8;  // photos per effect when several are ticked
+const SWITCH_EVERY = 1;  // a new effect on every photo, picked at random, never the same twice running (Ben, 27 Nov 2026)
 const PRINTS_IN_MIX = 5;  // Prints is a short interlude in the mix: five prints, then a hard cut (Ben, 26 Nov 2026)
 const TILED = { blinds: [1, 10], checkerboard: [8, 5] };  // columns, rows
 let sinceSwitch = 0;
@@ -252,6 +252,9 @@ async function startLive() {
   note('live: ' + JSON.stringify(live.settings) + ' at ' + window.innerWidth + 'x' + window.innerHeight);
   useBackdrop = !!live.settings.backdrop; useCaption = !!live.settings.caption; useSource = !!live.settings.source;
   body.classList.add('live');
+  // WebView2 only applies cursor: none when the mouse moves, so the arrow sat on the screen all show (27 Nov 2026)
+  // The window may not be under the mouse yet, so again later: four nudges are eight pixels, a third of what ends the show
+  for (const ms of [0, 1500, 4000, 8000]) setTimeout(() => pywebview.api.hide_cursor(), ms);
   setFx(pickFx());
 }
 window.addEventListener('pywebviewready', startLive);

@@ -23,10 +23,11 @@ EFFECTS = ("fade", "slide", "drift", "prints", "wipe", "split", "clock", "zoom",
 SHOW = ("everything", "people", "people_and_scenery")
 DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption": True, "show": "everything",
             "source": False, "sources": {}, "on_this_day": False, "otd_every": 7, "otd_linger": 15,
-            "birthdays": {}, "rules": [rules_mod.rule_to_dict(r) for r in rules_mod.DEFAULT_RULES]}
+            "birthdays": {}, "text_size": 0.8, "rules": [rules_mod.rule_to_dict(r) for r in rules_mod.DEFAULT_RULES]}
 SHOW_NAMES = {"everything": "Everything", "people": "People", "people_and_scenery": "People and scenery"}
 HOLD_MIN, HOLD_MAX = 3, 120
 EVERY_MIN, EVERY_MAX = 2, 100
+TEXT_MIN, TEXT_MAX = 0.6, 1.4  # the settings window's text, changed with Ctrl and the wheel (Ben, 27 Nov 2026)
 
 
 def clean(raw):
@@ -59,11 +60,16 @@ def clean(raw):
         if isinstance(raw.get("rules"), list):  # a list, even empty: the pre-built ones were seeded and may have been deleted
             kept = [rules_mod.rule_from_dict(d) for d in raw["rules"] if isinstance(d, dict)]
             s["rules"] = [rules_mod.rule_to_dict(r) for r in kept if r]
+        try:
+            s["text_size"] = round(float(raw.get("text_size", s["text_size"])), 2)
+        except (TypeError, ValueError):
+            pass
         if raw.get("show") in SHOW:
             s["show"] = raw["show"]
     s["hold"] = max(HOLD_MIN, min(HOLD_MAX, s["hold"]))
     s["otd_linger"] = max(HOLD_MIN, min(HOLD_MAX, s["otd_linger"]))
     s["otd_every"] = max(EVERY_MIN, min(EVERY_MAX, s["otd_every"]))
+    s["text_size"] = max(TEXT_MIN, min(TEXT_MAX, s["text_size"]))
     return s
 
 
