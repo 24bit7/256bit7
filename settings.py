@@ -13,6 +13,13 @@ captioned "Three years ago today"; they come round again when used up, since
 nobody watches a screensaver like a film. `birthdays` {name: {month, day,
 week}} and `rules` [rules.rule_to_dict] are stage three; the pre-built rules
 are seeded when there is no rules key at all, and a deleted one stays deleted.
+
+Profiles (Ben, 27 Nov 2026): saved, named sets of the show's settings, so "Nana
+Special" can run Pick on Julie without the name giving it away. The file holds
+the shared parts at the top (Source names, birthdays, the text size: one account,
+one family) and `profiles` {name: the rest}, with `everyday` naming the one
+Windows runs. A file from before profiles becomes a single profile called Home.
+The show and the Today line work on one profile at a time, flattened (`flat`).
 """
 import json
 from pathlib import Path
@@ -21,19 +28,59 @@ import rules as rules_mod
 
 EFFECTS = ("fade", "slide", "drift", "prints", "wipe", "split", "clock", "zoom", "cube", "flip", "doors", "blinds", "checkerboard")
 SHOW = ("everything", "people", "people_and_scenery")
-DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption": True, "show": "everything",
+FLAT_DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption": True, "show": "everything",
             "source": False, "sources": {}, "on_this_day": False, "otd_every": 7, "otd_linger": 15,
             "birthdays": {}, "text_size": 0.8, "rules": [rules_mod.rule_to_dict(r) for r in rules_mod.DEFAULT_RULES]}
 SHOW_NAMES = {"everything": "Everything", "people": "People", "people_and_scenery": "People and scenery"}
 HOLD_MIN, HOLD_MAX = 3, 120
 EVERY_MIN, EVERY_MAX = 2, 100
 TEXT_MIN, TEXT_MAX = 0.6, 1.4  # the settings window's text, changed with Ctrl and the wheel (Ben, 27 Nov 2026)
+SHARED = ("sources", "birthdays", "text_size")
+PROFILE_KEYS = tuple(k for k in FLAT_DEFAULTS if k not in SHARED)
+FIRST_PROFILE = "Home"
+NAME_MAX = 40
+
+
+def profile_name(text):
+    """A profile's name, tidied: spaces squeezed, kept short. Empty when there's nothing left."""
+    return " ".join(str(text or "").split())[:NAME_MAX].strip()
 
 
 def clean(raw):
-    """Defaults filled in and bad values put right: unknown effects dropped, at
-    least one effect kept, the hold time within sense, switches made true or false."""
-    s = dict(DEFAULTS)
+    """The whole file, put right: the shared parts, every profile cleaned, and an
+    everyday profile that exists. A file without profiles becomes one called Home."""
+    raw = raw if isinstance(raw, dict) else {}
+    shared = clean_flat(raw)
+    profiles = {}
+    given = raw.get("profiles")
+    if isinstance(given, dict):
+        for name, v in given.items():
+            name = profile_name(name)
+            if name and name.lower() not in {n.lower() for n in profiles} and isinstance(v, dict):
+                f = clean_flat(v)
+                profiles[name] = {k: f[k] for k in PROFILE_KEYS}
+    if not profiles:
+        profiles[FIRST_PROFILE] = {k: shared[k] for k in PROFILE_KEYS}
+    everyday = profile_name(raw.get("everyday"))
+    everyday = everyday if everyday in profiles else next(iter(profiles))
+    return {**{k: shared[k] for k in SHARED}, "profiles": profiles, "everyday": everyday}
+
+
+def flat(s, name=None):
+    """One profile with the shared parts, the shape the show and the Today line use.
+    The everyday profile unless another is named and exists; `profile` says which.
+    Settings that are flat already come back as they are."""
+    if "profiles" not in s:
+        return s
+    name = name if name in s["profiles"] else s["everyday"]
+    return {**{k: s[k] for k in SHARED}, **s["profiles"][name], "profile": name}
+
+
+def clean_flat(raw):
+    """One profile's settings, or the shared parts, with defaults filled in and bad
+    values put right: unknown effects dropped, at least one effect kept, the hold
+    time within sense, switches made true or false."""
+    s = dict(FLAT_DEFAULTS)
     if isinstance(raw, dict):
         effects = raw.get("effects")
         if isinstance(effects, list):
@@ -71,6 +118,9 @@ def clean(raw):
     s["otd_every"] = max(EVERY_MIN, min(EVERY_MAX, s["otd_every"]))
     s["text_size"] = max(TEXT_MIN, min(TEXT_MAX, s["text_size"]))
     return s
+
+
+DEFAULTS = clean({})
 
 
 def plan_pieces(s):

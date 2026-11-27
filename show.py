@@ -124,12 +124,15 @@ class Feeder:
         return self.amazon
 
     def todays_plan(self):
-        """The birthday or rule that applies today, worked out once a day, with how many photos fit.
+        """The birthday or rule that applies now, with how many photos fit, counted again only
+        when the plan changes (a new day, or a rule's hours starting or ending).
         A plan with no photos steps aside (count 0)."""
-        today = self.lib._now().date()
-        if self.plan_day != today:
-            self.plan_day = today
-            self.plan = self.plan_for(today) if self.plan_for else None
+        now = self.lib._now()
+        plan = self.plan_for(now) if self.plan_for else None
+        key = (now.date(), plan.label if plan else None)
+        if self.plan_day != key:
+            self.plan_day = key
+            self.plan = plan
             self.plan_count = self.lib.count(self.plan.matcher) if self.plan else 0
             if self.plan:
                 self.log(f"today: {self.plan.label}, {self.plan_count} photos, {'mixed in' if self.plan.mixed else 'only'}")
@@ -284,17 +287,21 @@ def refresh_in_background(db, photos_dir, open_amazon, log=None):
     threading.Thread(target=work, daemon=True).start()
 
 
-def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=None):
-    """Open the screensaver and block until it quits."""
+def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=None, profile=None):
+    """Open the screensaver and block until it quits: the everyday profile, or the one named,
+    for this show only."""
     import webview  # here, so the tests never load it
 
+    settings = settings_mod.flat(settings, profile)
+    if log:
+        log(f"profile: {settings.get('profile', '?')}")
     lib = Library(db, photos_dir)
     show_rule = rule_from(settings, rule)
     feeder = Feeder(lib, open_amazon, show_rule, log=log, names=settings.get("sources") or {},
                     otd_every=settings.get("otd_every", 0) if settings.get("on_this_day") else 0,
                     otd_linger=settings.get("otd_linger", 0))
     birthdays, rule_defs = settings_mod.plan_pieces(settings)
-    feeder.plan_for = lambda today: rules_mod.plan_for(today, birthdays, rule_defs, show_rule)
+    feeder.plan_for = lambda now: rules_mod.plan_for(now, birthdays, rule_defs, show_rule)
     feeder.start()
     refresh_in_background(db, photos_dir, open_amazon, log)
     api = Api(feeder, settings)

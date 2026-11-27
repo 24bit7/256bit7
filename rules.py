@@ -7,9 +7,14 @@ taken in those days of any year, who (anyone, named people, or everything),
 tags that count on their own, and whether it runs alone or mixed in one in
 three. A birthday beats a rule; the first rule that fits wins; a rule with no
 photos steps aside. Nothing here touches a window or Amazon.
+
+Profiles (Ben, 27 Nov 2026) brought Every day as a kind, hours ("only from 00:00
+to 01:00", which may run past midnight: then the small hours count as the day
+before), and `silly`, stored for Silly Faces in stage three. Every day ignores
+the taken tick, since every photo was taken on some day.
 """
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
           "September", "October", "November", "December")
@@ -30,6 +35,30 @@ def easter(year):
     m = (a + 11 * h + 22 * l) // 451
     month, day = divmod(h + l - 7 * m + 114, 31)
     return date(year, month, day + 1)
+
+
+def clock(text):
+    """'0:30', '00:30' or '0030' as '00:30'; None when it isn't a time of day."""
+    t = str(text or "").strip().replace(".", ":")
+    if ":" in t:
+        h, _, m = t.partition(":")
+    elif t.isdigit() and len(t) > 2:
+        h, m = t[:-2], t[-2:]
+    else:
+        h, m = t, "0"
+    try:
+        h, m = int(h), int(m)
+    except ValueError:
+        return None
+    return f"{h:02d}:{m:02d}" if 0 <= h <= 23 and 0 <= m <= 59 else None
+
+
+def hours_from(v):
+    """[from, to] as a pair of clock times, or None: not a pair, a bad time, or both the same."""
+    if not isinstance(v, (list, tuple)) or len(v) != 2:
+        return None
+    a, b = clock(v[0]), clock(v[1])
+    return (a, b) if a and b and a != b else None
 
 
 def safe_date(year, month, day):
@@ -58,13 +87,29 @@ class Birthday:
 @dataclass
 class RuleDef:
     name: str
-    kind: str = "dates"  # or "easter"
+    kind: str = "dates"  # or "easter", or "everyday"
     start: tuple = (1, 1)  # (month, day)
     end: tuple = (1, 1)
     taken: bool = True  # photos taken in those days of any year
     who: object = "anyone"  # "anyone", "everything", or a list of names
     tags: tuple = ()
     mixed: bool = True
+    hours: tuple = None  # ("00:00", "01:00"), or None for all day
+    silly: bool = False  # Silly Faces, from stage three
+
+    def day_of(self, now):
+        """The day whose rule this moment counts under, or None when it's outside the hours.
+        A plain date has no time, so the hours aren't asked."""
+        if not isinstance(now, datetime):
+            return now
+        if not self.hours:
+            return now.date()
+        t, (a, b) = now.strftime("%H:%M"), self.hours
+        if a < b:
+            return now.date() if a <= t < b else None
+        if t >= a:
+            return now.date()
+        return now.date() - timedelta(days=1) if t < b else None  # past midnight: still the evening before
 
     def span(self, year):
         """The run of days this rule covers in a given year, as (first, last)."""
@@ -77,7 +122,12 @@ class RuleDef:
             last = safe_date(year + 1, *self.end)
         return first, last
 
-    def applies(self, today):
+    def applies(self, now):
+        today = self.day_of(now)
+        if today is None:
+            return False
+        if self.kind == "everyday":
+            return True
         for year in (today.year - 1, today.year):
             first, last = self.span(year)
             if first <= today <= last:
@@ -85,6 +135,8 @@ class RuleDef:
         return False
 
     def taken_in_days(self, d):
+        if self.kind == "everyday":
+            return True
         if d is None:
             return False
         for year in (d.year - 1, d.year):
@@ -104,7 +156,8 @@ DEFAULT_RULES = (
 
 def rule_to_dict(r):
     return {"name": r.name, "kind": r.kind, "start": list(r.start), "end": list(r.end), "taken": r.taken,
-            "who": r.who if isinstance(r.who, str) else list(r.who), "tags": list(r.tags), "mixed": r.mixed}
+            "who": r.who if isinstance(r.who, str) else list(r.who), "tags": list(r.tags), "mixed": r.mixed,
+            "hours": list(r.hours) if r.hours else None, "silly": r.silly}
 
 
 def rule_from_dict(d):
@@ -114,13 +167,14 @@ def rule_from_dict(d):
             who = [str(w) for w in who if str(w).strip()] or "anyone"
         elif who not in ("anyone", "everything"):
             who = "anyone"
-        kind = d.get("kind") if d.get("kind") in ("dates", "easter") else "dates"
+        kind = d.get("kind") if d.get("kind") in ("dates", "easter", "everyday") else "dates"
         start = (int(d.get("start", [1, 1])[0]), int(d.get("start", [1, 1])[1]))
         end = (int(d.get("end", start)[0]), int(d.get("end", start)[1]))
         if not (1 <= start[0] <= 12 and 1 <= start[1] <= 31 and 1 <= end[0] <= 12 and 1 <= end[1] <= 31):
             return None
         return RuleDef(str(d.get("name", "Rule")).strip() or "Rule", kind, start, end, bool(d.get("taken", True)),
-                       who, tuple(str(t) for t in d.get("tags", []) if str(t).strip()), bool(d.get("mixed", True)))
+                       who, tuple(str(t) for t in d.get("tags", []) if str(t).strip()), bool(d.get("mixed", True)),
+                       hours_from(d.get("hours")), bool(d.get("silly", False)))
     except (TypeError, ValueError, IndexError, AttributeError):
         return None
 
@@ -170,15 +224,18 @@ class Plan:
     names: tuple = ()
 
 
-def plan_for(today, birthdays, rules, show=None):
-    """The plan for today, before counting photos. None when nothing special applies."""
+def plan_for(now, birthdays, rules, show=None):
+    """The plan for now (a datetime, so rule hours count; a date skips them), before counting
+    photos. None when nothing special applies."""
+    today = now.date() if isinstance(now, datetime) else now
     names = tuple(b.name for b in birthdays if b.applies(today))
     if names:
         return Plan(" and ".join(names) + ("'s birthday" if len(names) == 1 else "'s birthdays"),
                     Matcher(show, people=names), False, names)
     for r in rules:
-        if r.applies(today):
-            return Plan(r.name, Matcher(show, rule=r), r.mixed)
+        if r.applies(now):
+            return Plan(r.name + (f" until {r.hours[1]}" if r.hours and isinstance(now, datetime) else ""),
+                        Matcher(show, rule=r), r.mixed)
     return None
 
 

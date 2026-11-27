@@ -105,12 +105,29 @@
   .seg button { border: 0; background: #1b1d22; color: var(--dim); font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer; }
   .seg button + button { border-left: 1px solid var(--line); }
   .seg button.on { background: var(--tick); color: #10261a; font-weight: 600; }
+  .prof select { background: #1b1d22; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font: inherit; font-weight: 600; min-width: 150px; }
+  .prof .btn { padding: 4px 10px; font-size: 13px; }
+  .prof input { width: 170px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: #1b1d22; color: var(--text); font: inherit; }
+  .prof .ask small { color: var(--accent); }
+  .rule .time { width: 54px; }
 </style>
 </head>
 <body>
 <div class="win">
   <div class="title"><span class="dot"></span> 256bit7 Settings <span class="x">✕</span></div>
   <div class="body">
+
+    <h2>Profile</h2>
+    <div class="card prof">
+      <div class="row"><span class="lbl">Profile</span>
+        <select id="prof"></select>
+        <button class="btn" id="saveAs">Save As</button><button class="btn" id="renameP">Rename</button><button class="btn" id="deleteP">Delete</button></div>
+      <div class="row" id="nameRow" style="display:none"><span class="lbl ask"><span id="nameAsk">Save as</span><small id="nameWhy"></small></span>
+        <input id="profName" maxlength="40"><button class="btn primary" id="nameOk">Save</button><button class="btn" id="nameCancel">Cancel</button></div>
+      <div class="row" id="delRow" style="display:none"><span class="lbl" id="delAsk"></span><button class="btn" id="delOk">Delete</button><button class="btn" id="delCancel">Keep</button></div>
+      <div class="row pick" id="everyday"><span class="tick on">✓</span><span class="lbl">Everyday profile<small>The one Windows uses when the screensaver starts by itself.</small></span></div>
+    </div>
+    <p class="note">Everything below belongs to the profile, apart from Birthdays, the Source names and your Amazon account, which are the same in every profile.</p>
 
     <h2>Effects</h2>
     <div class="card" id="effects">
@@ -144,7 +161,7 @@
       <div class="row"><span class="lbl">Every</span><input class="num" id="otdEvery" value="7" inputmode="numeric"> photos, held for <input class="num" id="otdLinger" value="15" inputmode="numeric"> seconds</div>
     </div>
 
-    <h2>Birthdays</h2>
+    <h2>Birthdays <span class="tag">every profile</span></h2>
     <p class="today" id="today"></p>
     <div class="card" id="birthdays"></div>
     <p class="note">On a birthday the show is that person's photos from any year. Week is three days either side. Two people on one day share it. A row with no date does nothing. Everyone you've named in Amazon Photos is listed.</p>
@@ -223,7 +240,67 @@ document.querySelectorAll('#show button').forEach(b => b.onclick = () => setShow
 function setShow(v) { document.querySelectorAll('#show button').forEach(b => b.classList.toggle('on', b.dataset.show === v)); }
 function getShow() { const b = $('#show button.on'); return b ? b.dataset.show : 'everything'; }
 
+// ---- Profiles (Ben, 27 Nov 2026): the page edits one at a time; the rest wait in `profiles`
+const SHARED = ['sources', 'birthdays', 'text_size'];
+let profiles = {}, everyday = 'Home', current = 'Home';
+function profileValue() { const v = flatValues(), out = {}; for (const k in v) if (!SHARED.includes(k)) out[k] = v[k]; return out; }
 function values() {
+  const v = flatValues();
+  return { sources: v.sources, birthdays: v.birthdays, text_size: v.text_size,
+           profiles: Object.assign({}, profiles, { [current]: profileValue() }), everyday, current };
+}
+function keep() { profiles[current] = profileValue(); }
+function fillProfiles() {
+  const sel = $('#prof'); sel.innerHTML = '';
+  for (const n of Object.keys(profiles)) { const o = document.createElement('option'); o.value = n; o.textContent = n + (n === everyday ? ' (everyday)' : ''); o.selected = n === current; sel.appendChild(o); }
+  setOn($('#everyday'), current === everyday);
+  $('#everyday').classList.toggle('pick', current !== everyday);
+  $('#deleteP').disabled = current === everyday;
+  $('#deleteP').title = current === everyday ? 'Make another profile the everyday one first.' : '';
+  $('#nameRow').style.display = 'none'; $('#delRow').style.display = 'none';
+}
+function showProfile(name) {  // keep what's on screen, then put another profile there
+  keep(); current = name; fillProfiles();
+  fill(profiles[current]);
+  rulesData = profiles[current].rules || []; ruleCounts = []; openRules = new Set(); fillRules(); todayLine();
+}
+function tidyName(t) { return t.split(/\s+/).filter(Boolean).join(' ').slice(0, 40).trim(); }
+let naming = null;  // 'save' or 'rename'
+function askName(kind) {
+  naming = kind; $('#delRow').style.display = 'none'; $('#nameRow').style.display = '';
+  $('#nameAsk').textContent = kind === 'save' ? 'Save as a new profile' : 'Rename ' + current + ' to';
+  $('#nameOk').textContent = kind === 'save' ? 'Save' : 'Rename';
+  $('#nameWhy').textContent = ''; $('#profName').value = kind === 'save' ? '' : current; $('#profName').focus(); $('#profName').select();
+}
+function nameOk() {
+  const n = tidyName($('#profName').value);
+  if (!n) { $('#nameWhy').textContent = 'Give it a name.'; return; }
+  if (Object.keys(profiles).some(k => k.toLowerCase() === n.toLowerCase() && !(naming === 'rename' && k === current))) { $('#nameWhy').textContent = 'There is one called that already.'; return; }
+  keep();
+  if (naming === 'save') { profiles[n] = JSON.parse(JSON.stringify(profiles[current])); current = n; }
+  else { const out = {}; for (const k of Object.keys(profiles)) out[k === current ? n : k] = profiles[k]; profiles = out; if (everyday === current) everyday = n; current = n; }
+  fillProfiles();
+}
+$('#prof').onchange = e => showProfile(e.target.value);
+$('#saveAs').onclick = () => askName('save');
+$('#renameP').onclick = () => askName('rename');
+$('#nameOk').onclick = nameOk;
+$('#nameCancel').onclick = () => { $('#nameRow').style.display = 'none'; };
+$('#profName').onkeydown = e => { if (e.key === 'Enter') nameOk(); else if (e.key === 'Escape') $('#nameRow').style.display = 'none'; };
+$('#deleteP').onclick = () => { $('#nameRow').style.display = 'none'; $('#delRow').style.display = ''; $('#delAsk').textContent = 'Delete ' + current + '? Its rules and effects go with it.'; };
+$('#delCancel').onclick = () => { $('#delRow').style.display = 'none'; };
+$('#delOk').onclick = () => { delete profiles[current]; current = everyday; fillProfiles(); fill(profiles[current]);
+  rulesData = profiles[current].rules || []; ruleCounts = []; openRules = new Set(); fillRules(); todayLine(); };
+$('#everyday').onclick = () => { if (current !== everyday) { everyday = current; fillProfiles(); } };
+function clockText(t) {  // as rules.clock: '0:30', '00:30' or '0030' as '00:30'; '' when it isn't a time
+  t = String(t || '').trim().replace('.', ':'); let h, m;
+  if (t.includes(':')) [h, m] = t.split(':'); else if (/^\d{3,4}$/.test(t)) [h, m] = [t.slice(0, -2), t.slice(-2)]; else [h, m] = [t, '0'];
+  if (!/^\d+$/.test(h) || !/^\d+$/.test(m)) return '';
+  h = Number(h); m = Number(m);
+  return h <= 23 && m <= 59 ? String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') : '';
+}
+
+function flatValues() {
   return { effects: effects(), hold: Number($('#hold').value) || 8,
            backdrop: isOn($('[data-switch=backdrop]')), caption: isOn($('[data-switch=caption]')),
            show: getShow(), source: isOn($('[data-switch=source]')), sources: sourcesValue(),
@@ -284,26 +361,30 @@ function ruleRow(r, i) {
     <div class="head"><span class="arrow">${openRules.has(i) ? '▼' : '▶'}</span><input class="rname" value="${r.name.replace(/"/g, '&quot;')}"><span class="sum"></span><span class="count${cls}">${count === undefined ? '' : fmt(count) + ' photos'}</span><span class="x" title="Delete">✕</span></div>
     <div class="fold">
     <div class="line"><span class="k">When</span>
-      <select class="kind"><option value="dates"${r.kind === 'dates' ? ' selected' : ''}>Dates</option><option value="easter"${r.kind === 'easter' ? ' selected' : ''}>Easter weekend</option></select>
+      <select class="kind"><option value="dates"${r.kind === 'dates' ? ' selected' : ''}>Dates</option><option value="easter"${r.kind === 'easter' ? ' selected' : ''}>Easter weekend</option><option value="everyday"${r.kind === 'everyday' ? ' selected' : ''}>Every day</option></select>
       <span class="dates"><input class="num sd" value="${r.start[1]}"> ${monthSelect(r.start[0]).replace('class="month"', 'class="month sm"')}
       <span class="k" style="min-width:auto">to</span> <input class="num ed" value="${r.end[1]}"> ${monthSelect(r.end[0]).replace('class="month"', 'class="month em"')}</span></div>
+    <div class="line"><span class="k">Hours</span><span class="tick hrs${r.hours ? ' on' : ''}">✓</span> <span>only from</span> <input class="num time hf" value="${r.hours ? r.hours[0] : '00:00'}"> <span>to</span> <input class="num time ht" value="${r.hours ? r.hours[1] : '01:00'}"></div>
     <div class="line"><span class="k">Show</span>
       <select class="who"><option value="anyone"${who === 'anyone' ? ' selected' : ''}>Anyone</option><option value="named"${who === 'named' ? ' selected' : ''}>Named people</option><option value="everything"${who === 'everything' ? ' selected' : ''}>Everything</option></select>
       <span class="people">${names.map(([n]) => `<span class="chip${Array.isArray(r.who) && r.who.includes(n) ? ' on' : ''}" data-name="${n}">${n}</span>`).join('')}</span></div>
     <div class="line"><span class="k">Tags</span><input class="tags" list="tagList" placeholder="tree, fireworks" value="${(r.tags || []).join(', ')}"><small class="status">count even with nobody in the photo</small></div>
     <div class="line"><span class="k"></span><span class="tick taken${r.taken ? ' on' : ''}">✓</span> <span>taken in those days of any year</span>
-      <span style="width:12px"></span><span class="seg"><button data-mixed="0" class="${r.mixed ? '' : 'on'}">Only these</button><button data-mixed="1" class="${r.mixed ? 'on' : ''}">Mixed in, one in three</button></span></div>
+      </div>
+    <div class="line"><span class="k"></span><span class="seg"><button data-mixed="0" class="${r.mixed ? '' : 'on'}">Only these</button><button data-mixed="1" class="${r.mixed ? 'on' : ''}">Mixed in, one in three</button></span></div>
+    <div class="line"><span class="k">Faces</span><span class="tick silly${r.silly ? ' on' : ''}">✓</span> <span>Silly Faces</span><small class="status">a sticker, a face swap or a big head on each face. Kept for now: Silly Faces isn't built yet.</small></div>
     </div>`;
   d.classList.toggle('open', openRules.has(i));
   d.querySelector('.head').onclick = e => { if (e.target.closest('input, .x')) return; d.classList.toggle('open'); d.querySelector('.arrow').textContent = d.classList.contains('open') ? '▼' : '▶'; if (d.classList.contains('open')) openRules.add(i); else openRules.delete(i); };
-  const sync = () => { d.querySelector('.sum').textContent = ruleSummary(d); d.querySelector('.dates').style.display = d.querySelector('.kind').value === 'easter' ? 'none' : ''; d.querySelector('.people').style.display = d.querySelector('.who').value === 'named' ? '' : 'none'; };
+  const sync = () => { d.querySelector('.sum').textContent = ruleSummary(d); d.querySelector('.dates').style.display = d.querySelector('.kind').value === 'dates' ? '' : 'none'; d.querySelector('.taken').parentElement.style.display = d.querySelector('.kind').value === 'everyday' ? 'none' : ''; d.querySelector('.people').style.display = d.querySelector('.who').value === 'named' ? '' : 'none'; };
   sync();
   d.querySelector('.kind').onchange = () => { sync(); todayLine(); };
   d.querySelector('.who').onchange = () => { sync(); todayLine(); };
   d.querySelectorAll('.chip').forEach(c => c.onclick = () => { c.classList.toggle('on'); todayLine(); });
   d.querySelector('.taken').onclick = () => { d.querySelector('.taken').classList.toggle('on'); todayLine(); };
+  for (const k of ['.hrs', '.silly']) d.querySelector(k).onclick = () => { d.querySelector(k).classList.toggle('on'); sync(); todayLine(); };
   d.querySelectorAll('.seg button').forEach(bt => bt.onclick = () => { d.querySelectorAll('.seg button').forEach(o => o.classList.toggle('on', o === bt)); todayLine(); });
-  d.querySelectorAll('input, select').forEach(el => el.onchange = () => { sync(); todayLine(); });
+  d.querySelectorAll('input, select').forEach(el => el.onchange = () => { if (el.classList.contains('time')) el.value = clockText(el.value) || el.defaultValue; sync(); todayLine(); });
   d.querySelector('.x').onclick = () => { const at = Number(d.dataset.i); rulesData = rulesValue(); rulesData.splice(at, 1); ruleCounts = [];
     openRules = new Set([...openRules].filter(j => j !== at).map(j => j > at ? j - 1 : j)); fillRules(); todayLine(); };
   return d;
@@ -313,6 +394,7 @@ const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'S
 function ruleSummary(d) {
   const parts = [];
   if (d.querySelector('.kind').value === 'easter') parts.push('Easter weekend');
+  else if (d.querySelector('.kind').value === 'everyday') parts.push('every day');
   else {
     const sd = d.querySelector('.sd').value, sm = SHORT_MONTHS[Number(d.querySelector('.sm').value) - 1] || '';
     const ed = d.querySelector('.ed').value, em = SHORT_MONTHS[Number(d.querySelector('.em').value) - 1] || '';
@@ -322,7 +404,9 @@ function ruleSummary(d) {
   parts.push(who === 'named' ? ([...d.querySelectorAll('.chip.on')].map(c => c.dataset.name).join(', ') || 'nobody picked') : who === 'everything' ? 'everything' : 'anyone');
   const tags = d.querySelector('.tags').value.split(',').map(t => t.trim()).filter(Boolean);
   if (tags.length) parts.push(tags.join(', '));
+  if (d.querySelector('.hrs').classList.contains('on')) parts.splice(1, 0, d.querySelector('.hf').value + ' to ' + d.querySelector('.ht').value);
   parts.push(d.querySelector('.seg button.on').dataset.mixed === '1' ? 'mixed in' : 'only');
+  if (d.querySelector('.silly').classList.contains('on')) parts.push('silly faces');
   return parts.join(' · ');
 }
 function fillRules() {
@@ -340,10 +424,12 @@ function rulesValue() {
       taken: d.querySelector('.taken').classList.contains('on'),
       who: who === 'named' ? [...d.querySelectorAll('.chip.on')].map(c => c.dataset.name) : who,
       tags: d.querySelector('.tags').value.split(',').map(t => t.trim()).filter(Boolean),
-      mixed: d.querySelector('.seg button.on').dataset.mixed === '1' };
+      mixed: d.querySelector('.seg button.on').dataset.mixed === '1',
+      hours: d.querySelector('.hrs').classList.contains('on') ? [d.querySelector('.hf').value, d.querySelector('.ht').value] : null,
+      silly: d.querySelector('.silly').classList.contains('on') };
   });
 }
-$('#addRule').onclick = () => { rulesData = rulesValue(); openRules.add(rulesData.length); rulesData.push({ name: 'New rule', kind: 'dates', start: [1, 1], end: [1, 1], taken: true, who: 'anyone', tags: [], mixed: true }); ruleCounts = []; fillRules(); todayLine(); };
+$('#addRule').onclick = () => { rulesData = rulesValue(); openRules.add(rulesData.length); rulesData.push({ name: 'New rule', kind: 'dates', start: [1, 1], end: [1, 1], taken: true, who: 'anyone', tags: [], mixed: true, hours: null, silly: false }); ruleCounts = []; fillRules(); todayLine(); };
 let todayTimer;
 function todayLine() {
   if (!window.pywebview) return;
@@ -372,7 +458,7 @@ function showStatus(st) {
 function progress(text) { msg.textContent = 'Refreshing: ' + text; }
 function refreshed(st, text) {
   $('#refreshBtn').disabled = false;
-  if (st) { showStatus(st); fillSources(values(), st); names = st.names || []; tagNames = st.tag_names || []; rulesData = rulesValue(); ruleCounts = st.rule_counts || []; fillBirthdays(values()); fillRules(); $('#today').textContent = st.today || ''; msg.textContent = 'Refreshed: ' + text; }
+  if (st) { showStatus(st); fillSources(values(), st); names = st.names || []; tagNames = st.tag_names || []; rulesData = rulesValue(); ruleCounts = []; fillBirthdays(values()); fillRules(); todayLine(); msg.textContent = 'Refreshed: ' + text; }
   else msg.textContent = 'Refresh failed: ' + text;
 }
 async function signedIn(saved) {
@@ -404,10 +490,11 @@ async function startLive() {
   document.body.classList.add('live'); document.documentElement.classList.add('live');
   const r = await pywebview.api.load();
   setTextSize(r.settings.text_size || 0.8);
-  fill(r.settings);
+  profiles = r.settings.profiles; everyday = current = r.settings.everyday; fillProfiles();
+  fill(profiles[current]);
   showStatus(r.status);
   fillSources(r.settings, r.status);
-  names = r.status.names || []; tagNames = r.status.tag_names || []; rulesData = r.settings.rules || []; ruleCounts = r.status.rule_counts || [];
+  names = r.status.names || []; tagNames = r.status.tag_names || []; rulesData = profiles[current].rules || []; ruleCounts = r.status.rule_counts || [];
   fillBirthdays(r.settings); fillRules(); $('#today').textContent = r.status.today || '';
   document.querySelectorAll('#show button').forEach(b => b.addEventListener('click', todayLine));
   $('#refreshBtn').onclick = () => { $('#refreshBtn').disabled = true; msg.textContent = 'Refreshing.'; pywebview.api.refresh(); };
@@ -415,7 +502,7 @@ async function startLive() {
     if (state && state.signed_in) { await pywebview.api.sign_out(); showStatus((await pywebview.api.load()).status); msg.textContent = 'Signed out.'; }
     else { msg.textContent = 'Sign in in the window that opened.'; pywebview.api.sign_in(); }
   };
-  $('#previewBtn').onclick = async () => { await pywebview.api.save(values()); pywebview.api.preview(); };
+  $('#previewBtn').onclick = async () => { await pywebview.api.save(values()); pywebview.api.preview(current); };
   $('#cancelBtn').onclick = () => pywebview.api.close();
   $('#okBtn').onclick = async () => { await pywebview.api.save(values()); pywebview.api.close(); };
 }

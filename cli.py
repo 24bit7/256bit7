@@ -7,6 +7,7 @@ r"""Stage-one command line, until there's a window.
   py cli.py signin           open the Sign In window; saves the cookies when you're in
   py cli.py show             run the screensaver full screen (any input ends it)
   py cli.py show window      the same in a window, for a look while working
+  py cli.py show [window] Name   either, as the profile called Name for this show only
   py cli.py settings         open the settings window
 
 Cookies come from cache\cookies.json (saved after each run) or .env, whichever is newer.
@@ -89,14 +90,14 @@ def cmd_signin():
     return 1
 
 
-def cmd_show(windowed=False):
+def cmd_show(windowed=False, profile=None):
     import show
 
     def log(msg):
         with open(SHOW_LOG, "a", encoding="utf-8") as f:
             f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + chr(10))
     CACHE.mkdir(parents=True, exist_ok=True)
-    show.run(settings_mod.load(SETTINGS), DB, PHOTOS, amazon, fullscreen=not windowed, log=log)
+    show.run(settings_mod.load(SETTINGS), DB, PHOTOS, amazon, fullscreen=not windowed, log=log, profile=profile)
     return 0
 
 
@@ -117,7 +118,9 @@ def main(argv):
     if cmd == "settings":
         return cmd_settings()
     if cmd == "show":
-        return cmd_show(windowed=len(argv) > 2 and argv[2] == "window")
+        rest = argv[2:]
+        windowed = bool(rest) and rest[0] == "window"
+        return cmd_show(windowed=windowed, profile=" ".join(rest[1:] if windowed else rest) or None)
     lib = Library(DB, PHOTOS)
     try:
         if cmd == "refresh":

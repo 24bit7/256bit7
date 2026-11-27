@@ -2,7 +2,7 @@
 import re
 from pathlib import Path
 
-from settings import EFFECTS, clean
+from settings import EFFECTS, clean, clean_flat
 
 UI = Path(__file__).resolve().parent.parent / "ui"
 SHOW = (UI / "effects.html").read_text(encoding="utf-8")
@@ -12,7 +12,7 @@ CARD = (UI / "settings.html").read_text(encoding="utf-8")
 def test_thirteen_effects_and_the_new_nine_are_kept():
     new = ["wipe", "split", "clock", "zoom", "cube", "flip", "doors", "blinds", "checkerboard"]
     assert len(EFFECTS) == 13 and all(e in EFFECTS for e in new)
-    assert clean({"effects": new + ["shred"]})["effects"] == new  # an unknown one is dropped, the nine survive
+    assert clean_flat({"effects": new + ["shred"]})["effects"] == new  # an unknown one is dropped, the nine survive
 
 
 def test_every_effect_has_a_renderer_a_style_and_a_tick():
@@ -73,7 +73,7 @@ def test_settings_text_starts_at_eighty_percent_and_ctrl_wheel_keeps_it(tmp_path
     api = ConfigApi({"settings": path})
     assert api.text_size(1.1) == 1.1
     s = load(path)
-    assert s["text_size"] == 1.1 and s["hold"] == 12  # the rest of the settings untouched
+    assert s["text_size"] == 1.1 and s["profiles"]["Home"]["hold"] == 12  # the rest of the settings untouched
     assert "html.live { zoom: var(--z, 1); }" in CARD and "calc(100vh / var(--z, 1))" in CARD
     assert "if (!e.ctrlKey || !document.body.classList.contains('live')) return;" in CARD
     assert "text_size: textSize };" in CARD  # OK keeps it too, rather than putting it back to the default

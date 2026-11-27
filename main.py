@@ -38,7 +38,9 @@ def main(argv):
             import settings
             import show
             from cli import amazon
-            show.run(settings.load(paths.SETTINGS), paths.DB, paths.PHOTOS, amazon, log=log)
+            # Windows passes /s alone; Preview (and, later, Alexa) add a profile's name after it
+            show.run(settings.load(paths.SETTINGS), paths.DB, paths.PHOTOS, amazon, log=log,
+                     profile=" ".join(argv[2:]) or None)
         else:
             import config
             config.run(paths.config_paths(), log=log)

@@ -47,15 +47,17 @@ def when(then, now=None):
 
 
 def status(lib, jar_path, cache_dir, now=None, settings=None):
-    """What the Photos box shows, and the Birthdays and Rules cards' counts and Today line."""
+    """What the Photos box shows, and the Birthdays and Rules cards' counts and Today line,
+    for the profile the page is showing (`current`), or the everyday one."""
     photos = lib.count()
-    settings = settings or settings_mod.clean({})
+    settings = settings_mod.flat(settings or settings_mod.clean({}), (settings or {}).get("current"))
     show_rule = rule_from(settings)
     show_count = lib.count(show_rule)
     show_name = settings_mod.SHOW_NAMES.get(settings.get("show"), "Everything")
     birthdays, rule_defs = settings_mod.plan_pieces(settings)
-    today = (now or datetime.now()).date()
-    plan = rules_mod.plan_for(today, birthdays, rule_defs, show_rule)
+    now = now or datetime.now()
+    today = now.date()
+    plan = rules_mod.plan_for(now, birthdays, rule_defs, show_rule)
     plan_count = lib.count(plan.matcher) if plan else 0
     return {
         "today": rules_mod.today_line(today, plan, plan_count, show_name, show_count),
@@ -127,7 +129,7 @@ class ConfigApi:
         """The Today line for settings not yet saved, as the page edits them."""
         lib = self._lib()
         try:
-            return status(lib, self._p["jar"], self._p["photos"], settings=settings_mod.clean(values))
+            return status(lib, self._p["jar"], self._p["photos"], settings={**settings_mod.clean(values), "current": values.get("current")})
         finally:
             lib.close()
 
@@ -169,8 +171,9 @@ class ConfigApi:
             self._log(f"clear_cookies: {e}")
         return True
 
-    def preview(self):
-        subprocess.Popen(self._p["show_command"])
+    def preview(self, profile=None):
+        """The show in its own process, as the profile on screen."""
+        subprocess.Popen(self._p["show_command"] + ([profile] if profile else []))
         return True
 
     def close(self):

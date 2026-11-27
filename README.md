@@ -12,6 +12,7 @@ Early days. What works today, from the command line:
 - A settings window: tick the effects you want from thirteen (several shuffle, a different one on every photo), the hold time, backdrop and date, whose account a photo came from before the date ("Jo: 25 December 2023"), On This Day (a photo from today's date in an earlier year every so many photos, held a little longer, "Three years ago today"), whether to show everything, only photos with people in them, or people and scenery, Refresh Now, Sign In and Out, Preview.
 
 - Birthdays: a date against each person Amazon knows, and on the day it's their photos. Rules for Christmas, Halloween, Guy Fawkes Night and Easter weekend come built in, each editable: photos from those days in earlier years, mixed in or on their own.
+- Profiles: save the show's settings under a name (Home, Nana Special, Christmas Party) and switch between them. One is the everyday profile, the one Windows runs; Preview runs the one on screen. Birthdays, the Source names and the Amazon account are shared by every profile. A rule can run every day, and only between certain hours ("only from 00:00 to 01:00", which may run past midnight).
 
 Coming: Alexa requests.
 
@@ -34,6 +35,7 @@ py cli.py refresh
 py cli.py stats
 py cli.py fetch 5
 py cli.py show
+py cli.py show Nana Special
 py cli.py settings
 ```
 
