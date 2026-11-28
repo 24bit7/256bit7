@@ -95,7 +95,7 @@ class RuleDef:
     tags: tuple = ()
     mixed: bool = True
     hours: tuple = None  # ("00:00", "01:00"), or None for all day
-    silly: bool = False  # Silly Faces, from stage three
+    silly: bool = False  # Silly Faces: only photos with faces in, and every face gets a look
 
     def day_of(self, now):
         """The day whose rule this moment counts under, or None when it's outside the hours.
@@ -151,6 +151,8 @@ DEFAULT_RULES = (
     RuleDef("Halloween", "dates", (10, 29), (11, 1), True, "anyone", (), True),
     RuleDef("Guy Fawkes Night", "dates", (11, 5), (11, 5), True, "anyone", ("fireworks",), True),
     RuleDef("Easter weekend", "easter", (1, 1), (1, 1), True, "everything", (), True),
+    # any photo with a face in, on the day, every one silly (Ben, 27 Nov 2026; added to existing files once, settings.SEEDED)
+    RuleDef("April Fools", "dates", (4, 1), (4, 1), False, "anyone", (), False, None, True),
 )
 
 
@@ -204,6 +206,8 @@ class Matcher:
         if self.people:  # a birthday: their photos from any year
             return any(p in {x.lower() for x in photo.people} for p in self.people)
         r = self.rule
+        if r.silly and not photo.faces:
+            return False  # Silly Faces needs a face to be silly with
         if r.taken and not r.taken_in_days(photo.date):
             return False
         if r.tags and any(t.lower() in {x.lower() for x in photo.tags} for t in r.tags):
@@ -222,6 +226,7 @@ class Plan:
     matcher: object = None
     mixed: bool = False
     names: tuple = ()
+    silly: bool = False  # the rule has Silly Faces ticked: every face in every photo gets a look
 
 
 def plan_for(now, birthdays, rules, show=None):
@@ -235,7 +240,7 @@ def plan_for(now, birthdays, rules, show=None):
     for r in rules:
         if r.applies(now):
             return Plan(r.name + (f" until {r.hours[1]}" if r.hours and isinstance(now, datetime) else ""),
-                        Matcher(show, rule=r), r.mixed)
+                        Matcher(show, rule=r), r.mixed, silly=r.silly)
     return None
 
 

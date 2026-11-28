@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS photos (
     shown INTEGER DEFAULT 0,
     bytes INTEGER DEFAULT 0,
     gone INTEGER DEFAULT 0,
-    faces INTEGER DEFAULT 0
+    faces INTEGER DEFAULT 0,
+    turn INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS photos_shown ON photos(last_shown);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -63,6 +64,7 @@ class Photo:
     place: str
     last_shown: str | None = None
     faces: bool = False  # Amazon found a face in it, named or not
+    turn: int = 0  # degrees clockwise, for a photo that shows on its side (the R key in the show)
 
     @property
     def date(self):
@@ -195,10 +197,11 @@ class Library:
     def _migrate(self):
         """Columns added since an index was first made."""
         have = {r[1] for r in self.db.execute("PRAGMA table_info(photos)")}
-        if "faces" not in have:
-            self._begin()
-            self.db.execute("ALTER TABLE photos ADD COLUMN faces INTEGER DEFAULT 0")
-            self._commit()
+        for column in ("faces", "turn"):
+            if column not in have:
+                self._begin()
+                self.db.execute(f"ALTER TABLE photos ADD COLUMN {column} INTEGER DEFAULT 0")
+                self._commit()
 
     def refresh(self, amazon, progress=None, label_progress=None):
         """Walk Amazon and bring the index up to date. Returns (seen, new, gone).
@@ -328,6 +331,20 @@ class Library:
             photos = [p for p in photos if rule.matches(p)]
         return photos
 
+    def turn(self, photo_id):
+        """A quarter turn clockwise for a photo that shows on its side (R in the show), kept in the
+        index so it comes up the right way every time after; a refresh never touches it. Amazon
+        isn't changed. Returns the photo's turn now, in degrees."""
+        self._begin()
+        try:
+            self.db.execute("UPDATE photos SET turn=(COALESCE(turn, 0) + 90) % 360 WHERE id=?", (photo_id,))
+            self._commit()
+        except BaseException:
+            self._rollback()
+            raise
+        row = self.db.execute("SELECT turn FROM photos WHERE id=?", (photo_id,)).fetchone()
+        return int(row["turn"] or 0) if row else 0
+
     def with_faces(self):
         return self.db.execute("SELECT count(*) FROM photos WHERE gone=0 AND faces=1").fetchone()[0]
 
@@ -349,7 +366,7 @@ class Library:
     @staticmethod
     def _photo(r):
         return Photo(r["id"], r["owner"], r["name"], r["taken"], r["width"], r["height"],
-                     json.loads(r["people"]), json.loads(r["tags"]), r["place"], r["last_shown"], bool(r["faces"]))
+                     json.loads(r["people"]), json.loads(r["tags"]), r["place"], r["last_shown"], bool(r["faces"]), int(r["turn"] or 0))
 
     # -- picking ----------------------------------------------------------
 

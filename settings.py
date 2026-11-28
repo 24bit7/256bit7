@@ -13,6 +13,8 @@ captioned "Three years ago today"; they come round again when used up, since
 nobody watches a screensaver like a film. `birthdays` {name: {month, day,
 week}} and `rules` [rules.rule_to_dict] are stage three; the pre-built rules
 are seeded when there is no rules key at all, and a deleted one stays deleted.
+A pre-built rule added later (April Fools, 28 Nov 2026) is added to every profile
+once; `seeded` lists the pre-built rules a file has been given.
 
 Profiles (Ben, 27 Nov 2026): saved, named sets of the show's settings, so "Nana
 Special" can run Pick on Julie without the name giving it away. The file holds
@@ -38,6 +40,7 @@ TEXT_MIN, TEXT_MAX = 0.6, 1.4  # the settings window's text, changed with Ctrl a
 SHARED = ("sources", "birthdays", "text_size")
 PROFILE_KEYS = tuple(k for k in FLAT_DEFAULTS if k not in SHARED)
 FIRST_PROFILE = "Home"
+FIRST_SEEDED = ("Christmas", "Halloween", "Guy Fawkes Night", "Easter weekend")  # the pre-built rules before April Fools
 NAME_MAX = 40
 
 
@@ -63,7 +66,17 @@ def clean(raw):
         profiles[FIRST_PROFILE] = {k: shared[k] for k in PROFILE_KEYS}
     everyday = profile_name(raw.get("everyday"))
     everyday = everyday if everyday in profiles else next(iter(profiles))
-    return {**{k: shared[k] for k in SHARED}, "profiles": profiles, "everyday": everyday}
+    seeded = raw.get("seeded")
+    if not isinstance(seeded, list):  # a file from before `seeded` was given the first four; a new one has them all
+        seeded = list(FIRST_SEEDED) if ("rules" in raw or "profiles" in raw) else [r.name for r in rules_mod.DEFAULT_RULES]
+    seeded = [str(n) for n in seeded]
+    for r in rules_mod.DEFAULT_RULES:
+        if r.name not in seeded:
+            for p in profiles.values():
+                if not any(d["name"].lower() == r.name.lower() for d in p["rules"]):
+                    p["rules"].append(rules_mod.rule_to_dict(r))
+            seeded.append(r.name)
+    return {**{k: shared[k] for k in SHARED}, "profiles": profiles, "everyday": everyday, "seeded": seeded}
 
 
 def flat(s, name=None):
@@ -137,6 +150,9 @@ def load(path):
 
 
 def save(settings, path):
+    """The settings page sends what it shows, which has no `seeded`; the file's is kept."""
     path = Path(path)
+    if isinstance(settings, dict) and "seeded" not in settings:
+        settings = {**settings, "seeded": load(path)["seeded"] if path.exists() else list(FIRST_SEEDED)}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(clean(settings), indent=2), encoding="utf-8")

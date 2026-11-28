@@ -160,6 +160,7 @@
   <button id="nextBtn">Next <span class="key">→</span></button>
   <button id="fsBtn">Full Screen <span class="key">F</span></button>
 </div>
+<script src="silly.js"></script>
 <script>
 // Two ways to run. The mock-up: ui/build_effects.py bakes photos into PHOTOS as
 // [{src, taken}, ...] and the bar shows. Live, inside 256bit7's window: PHOTOS is
@@ -234,6 +235,7 @@ async function next(immediate) {
       if (f !== fx) applyFx(f, fx !== 'prints' && f !== 'prints');
     }
     sinceSwitch++;
+    p = await dressed(p);
   } else {
     if (!PHOTOS.length) return;
     idx = (idx + 1) % PHOTOS.length;
@@ -245,6 +247,37 @@ async function next(immediate) {
 }
 
 function note(msg) { if (window.pywebview) pywebview.api.log(msg); }
+
+// A photo with a turn, or a silly one, is drawn again first (silly.js); if that fails it shows as it is.
+async function dressed(p) {
+  if (!p.turn && !p.silly) return p;
+  try {
+    const r = await Silly.prepare(p);
+    if (r.note) note(r.note);
+    return Object.assign({}, p, { src: r.src, plain: p.src });
+  } catch (e) {
+    note('not dressed: ' + e);
+    return p;
+  }
+}
+
+// R turns the photo on screen a quarter turn clockwise, and the PC remembers it (Ben, 28 Nov 2026).
+// The one key that doesn't end the show.
+let turning = false;
+async function turnLast() {
+  if (turning || !last || !last.id) return;
+  turning = true;
+  try {
+    const turn = await pywebview.api.turn(last.id);
+    if (turn === null || turn === undefined) return;
+    const p = await dressed(Object.assign({}, last, { src: last.plain || last.src, turn }));
+    last = p;
+    if (fx === 'prints') dropPrint(p); else showSlide(p);
+    schedule();
+  } finally {
+    turning = false;
+  }
+}
 window.onerror = (msg, src, line) => note('error: ' + msg + ' at ' + line);
 async function startLive() {
   live.on = true;
@@ -421,11 +454,12 @@ function togglePause() {
   schedule();
 }
 
-// Live, any input ends the show: a key, a click, or the mouse moving more than a nudge.
+// Live, any input ends the show: a key (but R, which turns the photo), a click, or the mouse moving more than a nudge.
 let moved = 0, lastX = null, lastY = null;
 function quitLive() { if (live.on) { live.on = false; clearTimeout(timer); pywebview.api.quit(); } }
 document.addEventListener('mousedown', () => quitLive());
 document.addEventListener('keydown', e => {
+  if (live.on && e.key.toLowerCase() === 'r') { e.preventDefault(); if (!e.repeat) turnLast(); return; }
   if (live.on || body.classList.contains('live')) { quitLive(); return; }
   if (e.key === '1') setFx('fade'); else if (e.key === '2') setFx('slide-fx');
   else if (e.key === '3') setFx('drift'); else if (e.key === '4') setFx('prints');

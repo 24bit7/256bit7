@@ -8,7 +8,7 @@ import rules as rules_mod
 import settings as settings_mod
 from fakes import FakeAmazon, node
 from photos import Library
-from rules import RuleDef, clock, hours_from, plan_for, rule_from_dict, rule_to_dict
+from rules import DEFAULT_RULES, RuleDef, clock, hours_from, plan_for, rule_from_dict, rule_to_dict
 from settings import clean, flat, load, save
 from show import Feeder
 
@@ -19,7 +19,8 @@ def test_a_file_from_before_profiles_becomes_one_called_home(tmp_path):
     s = clean(old)
     assert list(s["profiles"]) == ["Home"] and s["everyday"] == "Home"
     home = s["profiles"]["Home"]
-    assert home["effects"] == ["prints"] and home["hold"] == 20 and home["show"] == "people" and home["rules"] == []
+    assert home["effects"] == ["prints"] and home["hold"] == 20 and home["show"] == "people"
+    assert [r["name"] for r in home["rules"]] == ["April Fools"]  # all four deleted; April Fools came later, so it's added once
     assert s["sources"] == {"A1": "Jo"} and s["birthdays"] == {"Evie": {"month": 3, "day": 14, "week": False}} and s["text_size"] == 0.9
     assert not {"sources", "birthdays", "text_size"} & set(home)  # the shared parts live once, at the top
     assert "effects" not in s  # and the profile's own parts don't
@@ -36,7 +37,7 @@ def test_profiles_are_cleaned_and_the_everyday_one_always_exists():
     assert s["profiles"]["Nana Special"]["effects"] == ["fade"] and s["profiles"]["Party"]["show"] == "everything"
     assert s["everyday"] == "Nana Special"  # the named everyday one is gone, so the first
     assert clean({"profiles": {"A": {}, "B": {}}, "everyday": " B "})["everyday"] == "B"
-    assert len(clean({"profiles": {}})["profiles"]["Home"]["rules"]) == 4  # nothing usable: a fresh Home, rules seeded
+    assert len(clean({"profiles": {}})["profiles"]["Home"]["rules"]) == 5  # nothing usable: a fresh Home, rules seeded
 
 
 def test_flat_gives_the_named_profile_or_the_everyday_one():
@@ -110,7 +111,8 @@ def test_the_today_line_and_counts_follow_the_profile_on_screen(tmp_path):
     lib = Library(tmp_path / "db", tmp_path / "photos")
     lib.refresh(FakeAmazon([node(1, people=["Julie"]), node(2)]))
     s = clean({"profiles": {"Home": {"rules": []}, "Nana Special": {"rules": [
-        {"name": "Pick on Julie", "kind": "everyday", "who": ["Julie"], "mixed": False}]}}})
+        {"name": "Pick on Julie", "kind": "everyday", "who": ["Julie"], "mixed": False}]}},
+        "seeded": [r.name for r in DEFAULT_RULES]})
     st = config.status(lib, tmp_path / "none.json", tmp_path / "photos", now=datetime(2026, 11, 27, 12), settings=s)
     assert st["today"].startswith("Today, 27 November: nothing special") and st["rule_counts"] == []
     st = config.status(lib, tmp_path / "none.json", tmp_path / "photos", now=datetime(2026, 11, 27, 12),

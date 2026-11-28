@@ -185,7 +185,9 @@ class Feeder:
             if self.served % 10 == 0:
                 self.log(f"feeder: {self.served} photos served, {'offline' if self.offline else 'online'}")
             item = {"src": file_url(path), "taken": p.taken, "name": p.name, "id": p.id,
-                    "source": self.names.get(p.owner, ""), "people": list(p.people)}
+                    "source": self.names.get(p.owner, ""), "people": list(p.people), "turn": p.turn}
+            if plan and plan.silly and p.faces:  # while a Silly Faces rule runs, every photo with a face (ui/silly.js)
+                item["silly"] = True
             if p is special:
                 item["years_ago"] = self.lib._now().date().year - p.date.year
                 item["linger"] = self.otd_linger
@@ -298,8 +300,9 @@ class Api:
     window attribute had pywebview serialising the browser until the recursion
     limit)."""
 
-    def __init__(self, feeder, settings, wait=15, note=None, front=None):
+    def __init__(self, feeder, settings, wait=15, note=None, front=None, turn=None):
         self._feeder = feeder
+        self._turn = turn  # photo id -> its turn now (turn_photo)
         self._settings = settings
         self._wait = wait
         self._on_quit = lambda: None
@@ -322,6 +325,16 @@ class Api:
 
     def quit(self):
         self._on_quit()
+
+    def turn(self, photo_id):
+        """R in the show: a quarter turn clockwise for the photo on screen, remembered. None if it failed."""
+        try:
+            turn = self._turn(str(photo_id))
+        except Exception as e:
+            self._feeder.log(f"turn failed for {photo_id}: {type(e).__name__}: {e}")
+            return None
+        self._feeder.log(f"turned {photo_id} to {turn} degrees")
+        return turn
 
     def hide_cursor(self):
         if self._front:
@@ -361,8 +374,18 @@ def voice_plan(settings, show_rule=None, who=(), rule_name=None):
     if rule_name:
         for r in settings_mod.plan_pieces(settings)[1]:
             if r.name.lower() == rule_name.strip().lower():
-                return rules_mod.Plan(r.name, rules_mod.Matcher(show_rule, rule=replace(r, hours=None)), False)
+                return rules_mod.Plan(r.name, rules_mod.Matcher(show_rule, rule=replace(r, hours=None)), False, silly=r.silly)
     return None
+
+
+def turn_photo(db, photos_dir, photo_id):
+    """A quarter turn for one photo, on a connection of its own: the page calls from pywebview's
+    thread while the feeder uses its Library on another."""
+    lib = Library(db, photos_dir)
+    try:
+        return lib.turn(photo_id)
+    finally:
+        lib.close()
 
 
 def note_showing(path, what, item=None):
@@ -427,7 +450,8 @@ def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=N
         pass
     feeder.start()
     refresh_in_background(db, photos_dir, open_amazon, log)
-    api = Api(feeder, settings, note=lambda item: note_showing(now_path, what, item), front=to_front if voice else None)
+    api = Api(feeder, settings, note=lambda item: note_showing(now_path, what, item), front=to_front if voice else None,
+              turn=lambda photo_id: turn_photo(db, photos_dir, photo_id))
     window = webview.create_window("256bit7", file_url(PAGE), js_api=api, fullscreen=fullscreen,
                                    frameless=True, background_color="#000000")
     api._on_quit = window.destroy

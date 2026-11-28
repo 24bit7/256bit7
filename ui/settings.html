@@ -408,7 +408,7 @@ function ruleRow(r, i) {
     <div class="line"><span class="k"></span><span class="tick taken${r.taken ? ' on' : ''}">✓</span> <span>taken in those days of any year</span>
       </div>
     <div class="line"><span class="k"></span><span class="seg"><button data-mixed="0" class="${r.mixed ? '' : 'on'}">Only these</button><button data-mixed="1" class="${r.mixed ? 'on' : ''}">Mixed in, one in three</button></span></div>
-    <div class="line"><span class="k">Faces</span><span class="tick silly${r.silly ? ' on' : ''}">✓</span> <span>Silly Faces</span><small class="status">a sticker, a face swap or a big head on each face. Kept for now: Silly Faces isn't built yet.</small></div>
+    <div class="line"><span class="k">Faces</span><span class="tick silly${r.silly ? ' on' : ''}">✓</span> <span>Silly Faces</span><small class="status">a sticker, a face swap or a funny face on everyone in the photo. Only photos with faces in.</small></div>
     </div>`;
   d.classList.toggle('open', openRules.has(i));
   d.querySelector('.head').onclick = e => { if (e.target.closest('input, .x')) return; d.classList.toggle('open'); d.querySelector('.arrow').textContent = d.classList.contains('open') ? '▼' : '▶'; if (d.classList.contains('open')) openRules.add(i); else openRules.delete(i); };

@@ -8,10 +8,12 @@ Early days. What works today, from the command line:
 - Index the whole library, Family Vault included, with the tags and face groups Amazon has worked out.
 - Keep only a rolling hundred megabytes of screen-sized copies, about four hundred photos, so a small disk is fine and there's an hour of show if Amazon is down.
 - Pick photos at random, leaning away from ones shown lately, with rules by date, person and tag.
-- Run the show full screen: fade, slide, drift, and prints piling on a table, with a blurred backdrop and the date. Any key, click or real mouse move ends it.
+- Run the show full screen: fade, slide, drift, and prints piling on a table, with a blurred backdrop and the date. Any key, click or real mouse move ends it, except R.
+- A photo on its side? Press R while it's showing and it turns a quarter turn. Your PC remembers, so it's the right way up from then on. Amazon itself isn't touched.
 - A settings window: tick the effects you want from thirteen (several shuffle, a different one on every photo), the hold time, backdrop and date, whose account a photo came from before the date ("Jo: 25 December 2023"), On This Day (a photo from today's date in an earlier year every so many photos, held a little longer, "Three years ago today"), whether to show everything, only photos with people in them, or people and scenery, Refresh Now, Sign In and Out, Preview.
 
-- Birthdays: a date against each person Amazon knows, and on the day it's their photos. Rules for Christmas, Halloween, Guy Fawkes Night and Easter weekend come built in, each editable: photos from those days in earlier years, mixed in or on their own.
+- Birthdays: a date against each person Amazon knows, and on the day it's their photos. Rules for Christmas, Halloween, Guy Fawkes Night, Easter weekend and April Fools come built in, each editable: photos from those days in earlier years, mixed in or on their own.
+- Silly Faces: tick it on a rule and, while that rule runs, every face in a photo gets the same look: sunglasses, a moustache, a party hat, a dog's ears and nose, googly eyes, a funny face (big eyes, a tiny mouth, a big head, squashed) or a face swap. The next photo gets a different one. Only photos with faces in are shown. April Fools has it ticked. The faces are found on your PC by Google's MediaPipe face tracker, which comes with 256bit7; no photo leaves the PC.
 - Profiles: save the show's settings under a name (Home, Nana Special, Christmas Party) and switch between them. One is the everyday profile, the one Windows runs; Preview runs the one on screen. Birthdays, the Source names and the Amazon account are shared by every profile. A rule can run every day, and only between certain hours ("only from 00:00 to 01:00", which may run past midnight).
 
 - Alexa: "Alexa, ask photo box to show Evie", "play Nana Special", "who's this", "stop". See below.
