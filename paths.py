@@ -80,4 +80,4 @@ def config_paths():
     return {"settings": SETTINGS, "db": DB, "photos": PHOTOS, "env": ENV, "jar": JAR, "ua": UA,
             "profile": PROFILE, "signin_log": SIGNIN_LOG, "show_command": show_command(),
             "voice_key": VOICE_KEY, "voice_last": VOICE_LAST, "listen_pid": LISTEN_PID,
-            "listen_command": listen_command(), "asked": ASKED}
+            "listen_command": listen_command(), "asked": ASKED, "pc_key": PC_KEY}

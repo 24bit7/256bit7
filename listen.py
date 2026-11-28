@@ -410,7 +410,8 @@ def app_handler(box, pc_key, shows=None):
                        with no show on, ask starts one as "open photo box" does: "started": true
       admin phones:    POST /app/stop, /app/order {"ids"}, /app/lasts {"seconds"},
                        /app/rest {"for": quarter|half|hour|tomorrow|off}, /app/phone {"id", "on"}
-      Settings:        POST /pc/code {"admin"}, GET /pc/phones, POST /pc/remove {"id"}
+      Settings:        POST /pc/code {"admin"}, GET /pc/phones, POST /pc/remove {"id"},
+                       POST /pc/phone {"id", "on"} (Turn Off, Turn On)
     """
     import jukebox
 
@@ -425,6 +426,8 @@ def app_handler(box, pc_key, shows=None):
                     return 200, {"phones": box.phones()}
                 if (method, path) == ("POST", "/pc/remove"):
                     return 200, {"removed": box.remove(str(body.get("id") or ""))}
+                if (method, path) == ("POST", "/pc/phone"):
+                    return 200, {"on": box.turn(str(body.get("id") or ""), bool(body.get("on")))}
                 return 404, {"error": "not found"}
             if (method, path) == ("POST", "/app/join"):
                 key, pid = box.join(str(body.get("code") or ""), body.get("name"))

@@ -16,6 +16,7 @@ from pathlib import Path
 import rules as rules_mod
 import settings as settings_mod
 import signin
+import phones
 import voice
 from photos import MEGABYTE, Library, Rule
 from show import rule_from
@@ -147,6 +148,20 @@ class ConfigApi:
 
     def copy(self, text):
         return voice.copy(text)
+
+    # ---- Phones (the kids' jukebox, 28 Nov 2026): through the listener, at once, not on OK
+
+    def phones(self):
+        return phones.card(self._p)
+
+    def add_phone(self, admin=False):
+        return phones.new_code(self._p, admin)
+
+    def phone_on(self, phone, on):
+        return phones.turn(self._p, phone, on)
+
+    def remove_phone(self, phone):
+        return phones.remove(self._p, phone)
 
     def save(self, values):
         settings_mod.save(values, self._p["settings"])

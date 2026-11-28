@@ -54,7 +54,7 @@ Amazon Photos has no public API, so 256bit7 talks to the same web endpoints the 
 Needs Python 3.12 or later on Windows, with the WebView2 runtime (it comes with Edge).
 
 ```
-py -m pip install httpx Pillow pywebview
+py -m pip install httpx Pillow pywebview segno
 py cli.py signin
 py cli.py refresh
 py cli.py stats

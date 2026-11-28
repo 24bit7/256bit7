@@ -141,6 +141,18 @@ def rest_text(until, t):
     return f"Back at {asked._clock(end, True)}"
 
 
+def _turn(s, other, on):
+    p = s["phones"].get(other)
+    if not p:
+        raise Refused(404, "That phone isn't set up any more.")
+    if p["admin"]:
+        raise Refused(400, "A grown-up's phone can't be turned off. Remove it in Settings instead.")
+    p["on"] = bool(on)
+    if not on:
+        _drop(s, other)
+    return True
+
+
 class Jukebox:
     """cache\\jukebox.json, changed under a lock (the listener answers on several threads)."""
 
@@ -259,6 +271,7 @@ class Jukebox:
             if len(_theirs(s, pid)) >= MOST_WAITING:
                 raise Refused(429, "You've got three waiting already. Wait for one to go on.")
             item = {"id": s["next"], "phone": pid, "look": look, "asked": t}
+            me["asked"] = t  # for Settings' Phones card: "asked four minutes ago"
             s["next"] += 1
             _insert(s, item)
             return item["id"]
@@ -325,26 +338,22 @@ class Jukebox:
         return self._change(go)
 
     def set_on(self, pid, other, on):
-        """Turn a phone off (its requests go) or back on. Not an admin's: Remove is for that."""
+        """Turn a phone off (its requests go) or back on, from an admin phone. Not an admin's: Remove is for that."""
         def go(s, t):
             self._me(s, pid, admin=True)
-            p = s["phones"].get(other)
-            if not p:
-                raise Refused(404, "That phone isn't set up any more.")
-            if p["admin"]:
-                raise Refused(400, "A grown-up's phone can't be turned off. Remove it in Settings instead.")
-            p["on"] = bool(on)
-            if not on:
-                _drop(s, other)
-            return True
+            return _turn(s, other, on)
         return self._change(go)
 
     # ---- Settings (through the listener's /pc calls)
 
     def phones(self):
         s = load(self.path)
-        return [{"id": k, "name": p["name"], "admin": p["admin"], "on": p["on"], "joined": p.get("joined")}
-                for k, p in s["phones"].items()]
+        return [{"id": k, "name": p["name"], "admin": p["admin"], "on": p["on"], "joined": p.get("joined"),
+                 "asked": p.get("asked")} for k, p in s["phones"].items()]
+
+    def turn(self, other, on):
+        """Settings' Turn Off and Turn On."""
+        return self._change(lambda s, t: _turn(s, other, on))
 
     def remove(self, other):
         def go(s, t):
