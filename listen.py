@@ -9,6 +9,10 @@ only, 127.0.0.1:52190; Tailscale Funnel passes the skill's requests to it at /25
                  reply {"status": "started" | "said" | "problem", "speech": "Showing Evie."}
   GET  /ping     same header; reply {"ok": true, "app": "256bit7"}
 
+The kids' jukebox app (jukebox.py) comes in the same way, under /app, each phone with its own key
+in X-256bit7-Phone; Settings adds and removes phones under /pc, with the key in cache\pc_key.txt
+(not the skill's, which lives in the Alexa console). See `app_handler` for the calls.
+
 "show" and "play" take the same names: a profile, then a rule (the everyday profile's first),
 then people ("Evie and Bear"). Names are matched on this PC, by rules, against what the settings
 and the index hold, so nobody's name is in the skill. The show runs as its own process, one at a
@@ -292,8 +296,9 @@ def ensure_key(path=None):
     return key
 
 
-def make_server(key, handle, port=PORT):
-    """The HTTP server; `handle(body)` gives (status, speech)."""
+def make_server(key, handle, port=PORT, app=None):
+    """The HTTP server; `handle(body)` gives (status, speech). `app(method, path, headers, body)`
+    gives (code, payload) for the jukebox's /app and /pc calls."""
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -323,7 +328,20 @@ def make_server(key, handle, port=PORT):
                     break
                 left -= len(got)
 
+        def _app(self, method, body):
+            try:
+                code, payload = app(method, self._path(), self.headers, body)
+            except Exception as e:
+                getattr(handle, "log", lambda msg: None)(f"app error: {type(e).__name__}: {e}")
+                code, payload = 500, {"error": "Something went wrong on the photo box's computer."}
+            self._reply(code, payload)
+
+        def _for_app(self):
+            return app is not None and self._path().startswith(("/app/", "/pc/"))
+
         def do_GET(self):
+            if self._for_app():
+                return self._app("GET", {})
             if self._path() != "/ping":
                 return self._reply(404, {"error": "not found"})
             if not self._key_ok():
@@ -335,6 +353,16 @@ def make_server(key, handle, port=PORT):
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 length = 0
+            if self._for_app():
+                try:
+                    raw = self.rfile.read(min(max(0, length), 10000))
+                    self._drain(length - len(raw))
+                    body = json.loads(raw or b"{}")
+                    if not isinstance(body, dict):
+                        raise ValueError
+                except ValueError:
+                    return self._reply(400, {"error": "The request wasn't understood."})
+                return self._app("POST", body)
             if self._path() != "/command" or not self._key_ok():
                 self._drain(length)
                 return self._reply(404 if self._path() != "/command" else 401,
@@ -355,6 +383,54 @@ def make_server(key, handle, port=PORT):
             self._reply(200, {"status": status, "speech": speech})
 
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+
+
+def app_handler(box, pc_key):
+    """The jukebox's calls. A refusal comes back as its HTTP code and {"error": what to show}; the
+    phone's calls that work give back the phone's state, so the app redraws from one reply.
+
+      POST /app/join   {"code", "name"}  no key yet: the reply has {"phone": key to keep, "state"}
+      GET  /app/state
+      POST /app/ask    {"look"}          POST /app/cancel {"id"}
+      admin phones:    POST /app/stop, /app/order {"ids"}, /app/lasts {"seconds"},
+                       /app/rest {"for": quarter|half|hour|tomorrow|off}, /app/phone {"id", "on"}
+      Settings:        POST /pc/code {"admin"}, GET /pc/phones, POST /pc/remove {"id"}
+    """
+    import jukebox
+
+    def handle(method, path, headers, body):
+        try:
+            if path.startswith("/pc/"):
+                if not hmac.compare_digest(headers.get("X-256bit7-Key", ""), pc_key):
+                    return 401, {"error": "wrong key"}
+                if (method, path) == ("POST", "/pc/code"):
+                    return 200, box.new_code(bool(body.get("admin")))
+                if (method, path) == ("GET", "/pc/phones"):
+                    return 200, {"phones": box.phones()}
+                if (method, path) == ("POST", "/pc/remove"):
+                    return 200, {"removed": box.remove(str(body.get("id") or ""))}
+                return 404, {"error": "not found"}
+            if (method, path) == ("POST", "/app/join"):
+                key, pid = box.join(str(body.get("code") or ""), body.get("name"))
+                return 200, {"phone": key, "state": box.state(pid)}
+            pid = box.phone(headers.get("X-256bit7-Phone", ""))
+            calls = {
+                ("GET", "/app/state"): lambda: None,
+                ("POST", "/app/ask"): lambda: box.ask(pid, body.get("look")),
+                ("POST", "/app/cancel"): lambda: box.cancel(pid, body.get("id")),
+                ("POST", "/app/stop"): lambda: box.stop(pid),
+                ("POST", "/app/order"): lambda: box.order(pid, list(body.get("ids") or [])),
+                ("POST", "/app/lasts"): lambda: box.set_lasts(pid, body.get("seconds")),
+                ("POST", "/app/rest"): lambda: box.rest(pid, body.get("for")),
+                ("POST", "/app/phone"): lambda: box.set_on(pid, str(body.get("id") or ""), body.get("on")),
+            }
+            if (method, path) not in calls:
+                return 404, {"error": "not found"}
+            calls[(method, path)]()
+            return 200, {"state": box.state(pid)}
+        except jukebox.Refused as r:
+            return r.code, {"error": r.say}
+    return handle
 
 
 def file_log(path):
@@ -395,9 +471,11 @@ def handler(shows, log, settings_path=None, db=None, photos_dir=None, last_path=
 
 
 def run(log=print, port=PORT):
+    import jukebox
     key = ensure_key()
+    app = app_handler(jukebox.Jukebox(paths.JUKEBOX), ensure_key(paths.PC_KEY))
     try:
-        server = make_server(key, handler(Shows(), log), port)
+        server = make_server(key, handler(Shows(), log), port, app)
     except OSError as e:
         log(f"not listening: port {port} is in use ({e})")
         return 1

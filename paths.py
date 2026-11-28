@@ -56,6 +56,8 @@ VOICE_KEY = CACHE / "voice_key.txt"
 VOICE_LAST = CACHE / "voice_last.json"  # the last thing Alexa asked, for the Voice card
 LISTEN_PID = CACHE / "listen.pid"  # the listener that's running, so the Voice card can stop it
 ASKED = CACHE / "asked.json"  # what Alexa was asked for, for a while (asked.py)
+JUKEBOX = CACHE / "jukebox.json"  # the kids' phones, their queue and rests (jukebox.py); the listener writes it
+PC_KEY = CACHE / "pc_key.txt"  # Settings' key for the listener's /pc calls (adding and removing phones)
 
 
 def show_command():
