@@ -437,6 +437,17 @@
     lastLook = can[Math.floor(rnd() * can.length)];
     return lastLook;
   }
+  // The look a phone asked for (jukebox.py), if these faces can take it; else one picked as usual,
+  // and a note saying so (a funny face needs a big face, Face Swap two).
+  function chooseLook(asked, big, halloween = false) {
+    if (asked && LOOKS.includes(asked) &&
+        (everyFace(asked) || (FUNNY.includes(asked) && big > 0) || (asked === 'Face Swap' && big > 1))) {
+      lastLook = asked;
+      return [asked, ''];
+    }
+    const look = pickLook(big, Math.random, halloween);
+    return [look, asked ? `asked for ${asked}, but no face here is big enough, so ${look}: ` : ''];
+  }
   // What each face gets for a look: the look itself, or null (a small face in a funny-face photo is left as it is).
   function assign(look, bigs) {
     return bigs.map(b => (everyFace(look) || look === 'Face Swap' || b) ? look : null);
@@ -472,7 +483,10 @@
     if (p.silly) {
       const lm = await load();
       faces = detect(lm);
-      notes.push(faces.length ? 'silly: ' + paint(pickLook(faces.filter(f => isBig(frame(f))).length, Math.random, !!p.halloween)) : 'silly: no face found');
+      if (faces.length) {
+        const [look, why] = chooseLook(p.look, faces.filter(f => isBig(frame(f))).length, !!p.halloween);
+        notes.push('silly: ' + why + paint(look));
+      } else notes.push('silly: no face found');
     }
     return { src: cv.toDataURL('image/jpeg', 0.92), note: notes.join(', '), width: cv.width, height: cv.height, faces: p.silly ? faces.length : null };
   }
@@ -483,5 +497,5 @@
     return paint(look);
   }
 
-  window.Silly = { prepare, load, pickLook, assign, dress, LOOKS };
+  window.Silly = { prepare, load, pickLook, chooseLook, assign, dress, LOOKS };
 })();

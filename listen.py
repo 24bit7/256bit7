@@ -222,6 +222,15 @@ class Shows:
             pass
         return stopped
 
+    def start_if_none(self, args):
+        """Start a show only if none is on (Windows' own counts), as one step, so two phones asking
+        at once start one show. The process, or None when a show was on already."""
+        with self.lock:
+            if self.noted() or (self.proc is not None and self.proc.poll() is None):
+                return None
+            self.proc = self._popen(list(self.command) + list(args), creationflags=NO_WINDOW)
+            return self.proc
+
     def start(self, args):
         with self.lock:
             self._stop()
@@ -231,6 +240,12 @@ class Shows:
 
 # ---- what each request does
 
+def open_args(now=None):
+    """The show "open photo box" starts: the everyday one, held three hours (asked.until_for)."""
+    import asked
+    return ["--voice", "--until", str(int(asked.until_for(now=now)))]
+
+
 def respond(body, settings, lib, shows, asked_path=None, now=None):
     """(status, speech) for one request from the skill."""
     import asked
@@ -238,7 +253,7 @@ def respond(body, settings, lib, shows, asked_path=None, now=None):
     intent = str(body.get("intent") or "").strip().lower()
     value = str(body.get("value") or "").strip()
     if intent == "open":
-        shows.start(["--voice", "--until", str(int(asked.until_for(now=now)))])
+        shows.start(open_args(now))
         return "started", "Here are your photos."
     if intent in ("show", "play"):
         value, seconds = asked.parse_length(value)
@@ -385,13 +400,14 @@ def make_server(key, handle, port=PORT, app=None):
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
-def app_handler(box, pc_key):
+def app_handler(box, pc_key, shows=None):
     """The jukebox's calls. A refusal comes back as its HTTP code and {"error": what to show}; the
     phone's calls that work give back the phone's state, so the app redraws from one reply.
 
       POST /app/join   {"code", "name"}  no key yet: the reply has {"phone": key to keep, "state"}
       GET  /app/state
       POST /app/ask    {"look"}          POST /app/cancel {"id"}
+                       with no show on, ask starts one as "open photo box" does: "started": true
       admin phones:    POST /app/stop, /app/order {"ids"}, /app/lasts {"seconds"},
                        /app/rest {"for": quarter|half|hour|tomorrow|off}, /app/phone {"id", "on"}
       Settings:        POST /pc/code {"admin"}, GET /pc/phones, POST /pc/remove {"id"}
@@ -427,7 +443,10 @@ def app_handler(box, pc_key):
             if (method, path) not in calls:
                 return 404, {"error": "not found"}
             calls[(method, path)]()
-            return 200, {"state": box.state(pid)}
+            out = {"state": box.state(pid)}
+            if path == "/app/ask" and shows is not None:
+                out["started"] = shows.start_if_none(open_args()) is not None
+            return 200, out
         except jukebox.Refused as r:
             return r.code, {"error": r.say}
     return handle
@@ -473,9 +492,10 @@ def handler(shows, log, settings_path=None, db=None, photos_dir=None, last_path=
 def run(log=print, port=PORT):
     import jukebox
     key = ensure_key()
-    app = app_handler(jukebox.Jukebox(paths.JUKEBOX), ensure_key(paths.PC_KEY))
+    shows = Shows()
+    app = app_handler(jukebox.Jukebox(paths.JUKEBOX), ensure_key(paths.PC_KEY), shows)
     try:
-        server = make_server(key, handler(Shows(), log), port, app)
+        server = make_server(key, handler(shows, log), port, app)
     except OSError as e:
         log(f"not listening: port {port} is in use ({e})")
         return 1

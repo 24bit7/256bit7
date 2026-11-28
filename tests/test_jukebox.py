@@ -257,3 +257,111 @@ def test_the_app_and_settings_over_the_listener(server):
     assert call(server + "/pc/remove", {"id": evie_id}, **pc) == (200, {"removed": True})
     assert call(server + "/app/state", **evie)[0] == 401
     assert call(server + "/ping", **{"X-256bit7-Key": "sesame"})[0] == 200, "the skill's calls are as they were"
+
+
+# ---------- stage two: the show takes the look
+
+def show_library(tmp_path):
+    from fakes import FakeAmazon, node
+    from photos import Library
+    nodes = [node(1, people=["Evie"]), node(2), node(3, people=["Evie", "Max"]), node(4, unnamed=("cl_x",))]
+    lib = Library(tmp_path / "db", tmp_path / "photos", now=lambda: datetime(2026, 11, 28, 16, 0))
+    am = FakeAmazon(nodes)
+    lib.refresh(am)
+    return lib, am
+
+
+def test_while_a_look_is_on_the_show_picks_faces_and_puts_it_on(tmp_path):
+    import show
+    lib, am = show_library(tmp_path)
+    feeder = show.Feeder(lib, lambda: am)
+    asked = {"look": "Zombie"}
+    feeder.look_now = lambda: asked
+    items = [feeder.one() for _ in range(8)]
+    assert {i["id"] for i in items} <= {"node0001", "node0003", "node0004"}, "never the photo with nobody in it"
+    assert all(i["look"] == "Zombie" and i["silly"] is True for i in items), "Zombie any day, asked for"
+    asked = {"look": "Face Swap"}
+    assert {feeder.one()["id"] for _ in range(4)} == {"node0003"}, "Face Swap: two people in it"
+    asked = None
+    items = [feeder.one() for _ in range(12)]
+    assert not any("look" in i or "silly" in i for i in items) and "node0002" in {i["id"] for i in items}
+    lib.close()
+
+
+def test_a_photo_picked_before_the_request_gets_the_look_or_is_skipped(tmp_path):
+    """The feeder picks a couple ahead, so the look is put on again just before a photo shows: a
+    look starts with the next photo rather than two photos later."""
+    import show
+
+    class F:
+        ready = __import__("queue").Queue()
+        look = None
+
+        def asked_look(self):
+            return self.look
+
+        def message(self):
+            return "nothing"
+
+        def log(self, msg):
+            pass
+    f = F()
+    api = show.Api(f, {}, wait=0.2)
+    for item in ({"id": "a", "faces": False}, {"id": "b", "faces": True}, {"id": "c", "faces": True, "silly": True}):
+        f.ready.put(item)
+    f.look = "Dog"
+    got = api.next()
+    assert got["id"] == "b" and got["look"] == "Dog" and got["silly"] is True, "the faceless one is skipped"
+    f.look = None
+    got = api.next()
+    assert got["id"] == "c" and got["silly"] is True and "look" not in got, "a Silly Faces rule's photo stays silly"
+    f.ready.put(show.stamp({"id": "d", "faces": True}, "Dog"))  # picked while the look was on
+    got = api.next()
+    assert "look" not in got and "silly" not in got, "and the look comes off when its minute is up"
+    assert api.next()["empty"] is True
+
+
+@pytest.fixture
+def edge_page(tmp_path):
+    import edge
+    import show
+    if not edge.available():
+        pytest.skip("needs Microsoft Edge")
+    (tmp_path / "t.html").write_text(f'<!doctype html><base href="{show.PAGE.parent.as_uri()}/"><script src="silly.js"></script>',
+                                     encoding="utf-8")
+    with edge.Page((tmp_path / "t.html").as_uri()) as p:
+        yield p
+
+
+def test_the_page_paints_the_look_that_was_asked_for(edge_page):
+    got = edge_page.eval("""[Silly.chooseLook('Zombie', 0), Silly.chooseLook('Big Head', 1), Silly.chooseLook('Face Swap', 2),
+                             Silly.chooseLook('Big Head', 0), Silly.chooseLook('Face Swap', 1), Silly.chooseLook(undefined, 1)]""")
+    assert got[:3] == [["Zombie", ""], ["Big Head", ""], ["Face Swap", ""]]
+    assert got[3][0] != "Big Head" and got[3][1].startswith("asked for Big Head, but no face here is big enough, so ")
+    assert got[4][0] != "Face Swap" and got[4][1].startswith("asked for Face Swap")
+    assert got[5][1] == "" and got[5][0] in jukebox.LOOKS
+
+
+def test_a_request_with_no_show_on_starts_one_and_only_one(tmp_path, box):
+    """As "open photo box" does. Two phones asking at once start one show; a show already on
+    (Windows' own included) is left alone."""
+    class Proc:
+        pid = 222
+
+        def poll(self):
+            return None
+    started = []
+    now = tmp_path / "now_showing.json"
+    shows = listen.Shows(["256bit7.exe", "/s"], now, popen=lambda cmd, **k: started.append(cmd) or Proc(),
+                         kill=lambda pid: None, alive=lambda pid: pid == 111)
+    app = listen.app_handler(box, "pc-key", shows)
+    key = {n: box.join(box.new_code()["code"], n)[0] for n in ("Evie", "Max")}
+    code, got = app("POST", "/app/ask", {"X-256bit7-Phone": key["Evie"]}, {"look": "Dog"})
+    assert code == 200 and got["started"] is True
+    assert started[0][:4] == ["256bit7.exe", "/s", "--voice", "--until"]
+    code, got = app("POST", "/app/ask", {"X-256bit7-Phone": key["Max"]}, {"look": "Dog"})
+    assert got["started"] is False and len(started) == 1, "one show"
+    shows.proc = None
+    now.write_text(json.dumps({"pid": 111, "what": "Home", "photo": None}))  # Windows' own show
+    _, got = app("POST", "/app/ask", {"X-256bit7-Phone": key["Evie"]}, {"look": "Moustache"})
+    assert got["started"] is False and len(started) == 1

@@ -52,6 +52,38 @@ def refresh_due(lib, now=None):
     return last is None or (now or datetime.now()) - last >= REFRESH_EVERY
 
 
+class Faces:
+    """While the kids' jukebox has a look on (jukebox.py): photos with a face in, from what the show
+    would pick anyway; for Face Swap, two or more people named in it."""
+
+    def __init__(self, rule=None, two=False):
+        self.rule, self.two = rule, two
+
+    def matches(self, photo):
+        if not photo.faces or (self.two and len(photo.people) < 2):
+            return False
+        return self.rule is None or self.rule.matches(photo)
+
+
+def stamp(item, look):
+    """The jukebox's look put on a photo, or taken off it: None for a photo with no face while a look
+    is on. The feeder does it as it picks and Api.next again just before the photo shows, since the
+    photos ready ahead were picked before the request came in."""
+    if not look and "look" not in item:
+        return item  # nothing asked for, as most of the time: the photo as it was picked
+    item = dict(item)
+    item.setdefault("plan_silly", bool(item.get("silly")))  # a Silly Faces rule's, kept for when the look comes off
+    if look:
+        if not item.get("faces"):
+            return None
+        item.update(silly=True, look=look)
+    else:
+        item.pop("look", None)
+        if not item["plan_silly"]:
+            item.pop("silly", None)
+    return item
+
+
 class Feeder:
     """Picks photos and makes sure their screen-sized copies are on disk, a couple
     ahead, on its own thread. All use of the Library happens on that thread."""
@@ -65,6 +97,7 @@ class Feeder:
         self.otd_pool = []  # today's photos from earlier years, in the order they'll show
         self.otd_day = None
         self.plan_for = None  # today -> rules.Plan or None; set by run()
+        self.look_now = None  # () -> jukebox.current(...) or None; set by run()
         self.plan = None
         self.plan_count = 0
         self.plan_day = None
@@ -156,6 +189,14 @@ class Feeder:
             self.otd_pool = pool
         return self.otd_pool.pop() if self.otd_pool else None
 
+    def asked_look(self):
+        """The look a phone asked for that's on now (jukebox.py), or None."""
+        try:
+            return ((self.look_now() if self.look_now else None) or {}).get("look")
+        except Exception as e:
+            self.log(f"jukebox not read: {e}")
+            return None
+
     def one(self):
         """The next photo to show, as the page wants it, or None if nothing can be shown yet."""
         among = None
@@ -163,12 +204,17 @@ class Feeder:
             among = {p.id for p in self.lib.all(self.rule) if self.lib.cached_path(p).exists()}
             if not among:
                 return None
-        special = self.next_on_this_day()
+        look = self.asked_look()
+        special = None if look else self.next_on_this_day()
         plan = self.todays_plan()
         rule = self.rule
         if plan and (not plan.mixed or (self.served + 1) % rules_mod.MIXED_EVERY == 0):
             rule = plan.matcher
-        choices = ([special] if special else []) + self.lib.pick(TRIES, rule, among=among)
+        if look:  # faces from what the show would pick, then any faces, so the look always has somewhere to go
+            choices = (self.lib.pick(TRIES, Faces(rule, two=look == "Face Swap"), among=among)
+                       or self.lib.pick(TRIES, Faces(), among=among))
+        else:
+            choices = ([special] if special else []) + self.lib.pick(TRIES, rule, among=among)
         for p in choices:
             path = self.lib.cached_path(p)
             if not path.exists():
@@ -185,11 +231,14 @@ class Feeder:
             if self.served % 10 == 0:
                 self.log(f"feeder: {self.served} photos served, {'offline' if self.offline else 'online'}")
             item = {"src": file_url(path), "taken": p.taken, "name": p.name, "id": p.id,
-                    "source": self.names.get(p.owner, ""), "people": list(p.people), "turn": p.turn}
+                    "source": self.names.get(p.owner, ""), "people": list(p.people), "turn": p.turn,
+                    "faces": bool(p.faces)}
             if plan and plan.silly and p.faces:  # while a Silly Faces rule runs, every photo with a face (ui/silly.js)
                 item["silly"] = True
                 if plan.halloween:  # Zombie and Demon (rules.RuleDef.halloween)
                     item["halloween"] = True
+            if look:
+                item = stamp(item, look)
             if p is special:
                 item["years_ago"] = self.lib._now().date().year - p.date.year
                 item["linger"] = self.otd_linger
@@ -315,10 +364,15 @@ class Api:
         return dict(self._settings)
 
     def next(self):
-        try:
-            item = self._feeder.ready.get(timeout=self._wait)
-        except queue.Empty:
-            return {"empty": True, "message": self._feeder.message()}
+        end = time.monotonic() + self._wait
+        while True:
+            try:
+                item = self._feeder.ready.get(timeout=max(0.05, end - time.monotonic()))
+            except queue.Empty:
+                return {"empty": True, "message": self._feeder.message()}
+            item = stamp(item, self._feeder.asked_look())
+            if item is not None:
+                break  # else a photo with no face, picked before a look was asked for: the next one
         try:
             self._note(item)
         except Exception as e:
@@ -442,6 +496,8 @@ def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=N
             log(f"asked for: {asked.label}")
     else:
         feeder.plan_for = lambda now: rules_mod.plan_for(now, birthdays, rule_defs, show_rule)
+    import jukebox
+    feeder.look_now = lambda: jukebox.current(paths.JUKEBOX)  # a look one of the kids' phones asked for
     if voice and log:
         log(f"screen kept on: {keep_awake()}")
     now_path = now_path or paths.NOW_SHOWING
