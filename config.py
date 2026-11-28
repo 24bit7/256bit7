@@ -16,6 +16,7 @@ from pathlib import Path
 import rules as rules_mod
 import settings as settings_mod
 import signin
+import voice
 from photos import MEGABYTE, Library, Rule
 from show import rule_from
 
@@ -110,9 +111,42 @@ class ConfigApi:
                 except Exception as e:
                     self._log(f"learn_me: {e}")
             return {"settings": settings_mod.load(self._p["settings"]),
-                    "status": status(lib, self._p["jar"], self._p["photos"], settings=settings_mod.load(self._p["settings"]))}
+                    "status": status(lib, self._p["jar"], self._p["photos"], settings=settings_mod.load(self._p["settings"])),
+                    "voice": self._voice(), "asked": self._asked()}
         finally:
             lib.close()
+
+    def _voice(self):
+        try:
+            return voice.status(self._p)
+        except Exception as e:
+            self._log(f"voice status: {type(e).__name__}: {e}")
+            return None
+
+    def _asked(self):
+        """What Alexa was asked for, for the line above Today, or None."""
+        import asked
+        data = asked.current(self._p.get("asked") or paths.ASKED)
+        return dict(data, until_text=asked.until_text(data["until"])) if data else None
+
+    def end_asked(self):
+        """End Now: back to the everyday show."""
+        import asked
+        asked.clear(self._p.get("asked") or paths.ASKED)
+        return True
+
+    def voice(self, on):
+        """OK with Listen for Alexa changed: start with Windows or not, and the listener now."""
+        voice.apply(bool(on), self._p)
+        return self._voice()
+
+    def voice_key(self):
+        """The key, for the card's Show and Copy; made the first time, as the listener would."""
+        import listen
+        return listen.ensure_key(self._p["voice_key"])
+
+    def copy(self, text):
+        return voice.copy(text)
 
     def save(self, values):
         settings_mod.save(values, self._p["settings"])

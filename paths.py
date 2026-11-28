@@ -50,6 +50,12 @@ DB = CACHE / "256bit7.db"
 PHOTOS = CACHE / "photos"
 SHOW_LOG = CACHE / "show.log"
 SIGNIN_LOG = CACHE / "signin.log"
+NOW_SHOWING = CACHE / "now_showing.json"  # the show that's on and its photo, for the listener
+LISTEN_LOG = CACHE / "listen.log"
+VOICE_KEY = CACHE / "voice_key.txt"
+VOICE_LAST = CACHE / "voice_last.json"  # the last thing Alexa asked, for the Voice card
+LISTEN_PID = CACHE / "listen.pid"  # the listener that's running, so the Voice card can stop it
+ASKED = CACHE / "asked.json"  # what Alexa was asked for, for a while (asked.py)
 
 
 def show_command():
@@ -59,6 +65,17 @@ def show_command():
     return [sys.executable, str(APP / "cli.py"), "show"]
 
 
+def listen_command():
+    """How to start the listener: 256bit7.exe /listen beside the .scr, never the .scr itself, since
+    Windows runs anything ending .scr as the screensaver whatever comes after it."""
+    if FROZEN:
+        return [str(Path(sys.executable).with_name("256bit7.exe")), "/listen"]
+    quiet = Path(sys.executable).with_name("pythonw.exe")
+    return [str(quiet if quiet.exists() else sys.executable), str(APP / "cli.py"), "listen"]
+
+
 def config_paths():
     return {"settings": SETTINGS, "db": DB, "photos": PHOTOS, "env": ENV, "jar": JAR, "ua": UA,
-            "profile": PROFILE, "signin_log": SIGNIN_LOG, "show_command": show_command()}
+            "profile": PROFILE, "signin_log": SIGNIN_LOG, "show_command": show_command(),
+            "voice_key": VOICE_KEY, "voice_last": VOICE_LAST, "listen_pid": LISTEN_PID,
+            "listen_command": listen_command(), "asked": ASKED}

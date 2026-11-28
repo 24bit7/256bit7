@@ -110,6 +110,23 @@
   .prof input { width: 170px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: #1b1d22; color: var(--text); font: inherit; }
   .prof .ask small { color: var(--accent); }
   .rule .time { width: 54px; }
+  /* Voice (27 Nov 2026, ui\mock_voice.html) */
+  .say { color: var(--dim); font-size: 12px; margin: 4px 0 2px 28px; }
+  .say q, .phrases q, #voiceNote q, .note q { color: var(--text); quotes: "\201C" "\201D"; }
+  .key { font-family: Consolas, monospace; font-size: 13px; background: #1b1d22; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; min-width: 150px; color: var(--dim); }
+  .addr { font-size: 12px; background: #1b1d22; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+  .dotlive { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--tick); margin-right: 5px; }
+  .dotlive.off { background: #6b7280; }
+  .dotlive.bad { background: #e07070; }
+  .phrases { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13px; margin: 6px 0 4px; }
+  .phrases q { white-space: nowrap; }
+  .phrases span { color: var(--dim); }
+  .hide { display: none !important; }
+  /* Asked for (27 Nov 2026, ui\mock_asked.html) */
+  .asked { display: flex; align-items: center; gap: 10px; background: rgba(227,179,65,.08); border: 1px solid rgba(227,179,65,.45); border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; font-size: 13px; }
+  .asked .lbl { flex: 1; }
+  .asked .lbl small { display: block; color: var(--dim); font-size: 12px; }
+  .asked .end { color: var(--accent); cursor: pointer; white-space: nowrap; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -126,6 +143,7 @@
         <input id="profName" maxlength="40"><button class="btn primary" id="nameOk">Save</button><button class="btn" id="nameCancel">Cancel</button></div>
       <div class="row" id="delRow" style="display:none"><span class="lbl" id="delAsk"></span><button class="btn" id="delOk">Delete</button><button class="btn" id="delCancel">Keep</button></div>
       <div class="row pick" id="everyday"><span class="tick on">✓</span><span class="lbl">Everyday profile<small>The one Windows uses when the screensaver starts by itself.</small></span></div>
+      <p class="say" id="sayLine">Say <q>Alexa, ask photo box to play <span id="sayName">Home</span></q>.</p>
     </div>
     <p class="note">Everything below belongs to the profile, apart from Birthdays, the Source names and your Amazon account, which are the same in every profile.</p>
 
@@ -162,6 +180,7 @@
     </div>
 
     <h2>Birthdays <span class="tag">every profile</span></h2>
+    <div class="asked hide" id="asked"><span class="lbl" id="askedText"></span><span class="end" id="endNow">End Now</span></div>
     <p class="today" id="today"></p>
     <div class="card" id="birthdays"></div>
     <p class="note">On a birthday the show is that person's photos from any year. Week is three days either side. Two people on one day share it. A row with no date does nothing. Everyone you've named in Amazon Photos is listed.</p>
@@ -182,6 +201,21 @@
       <div class="row"><span class="lbl">Screen-sized copies<small class="status" id="cacheStatus"><b>41 MB</b> on this PC, kept under 100 MB. Nothing else is downloaded.</small></span></div>
     </div>
     <div id="msg"></div>
+
+    <h2>Voice <span class="tag">every profile</span></h2>
+    <div class="card" id="voice">
+      <div class="row pick" id="listenRow"><span class="tick on">✓</span><span class="lbl">Listen for Alexa
+        <small id="voiceNote">Lets <q>Alexa, ask photo box to…</q> start a show on this PC. Starts with Windows. Needs the photo box skill and Tailscale Funnel; the README says how.</small>
+        <small class="status" id="listenStatus"><span class="dotlive"></span><b>Listening.</b> Last asked: show Evie, today at 19:04.</small>
+        <small class="status hide" id="voiceProblem"></small></span></div>
+      <div class="row von"><span class="lbl">Address<small>Paste into the skill's skill_settings.py as PHOTO_URL.</small></span>
+        <span class="addr" id="addr">https://mediaserver.tail1234.ts.net/256bit7</span><button class="btn" id="copyAddr">Copy</button></div>
+      <div class="row von"><span class="lbl">Key<small>The skill brings it, so nobody else can start a show. Paste it as PHOTO_KEY.</small></span>
+        <span class="key" id="key">••••••••••••••••</span><button class="btn" id="showKey">Show</button><button class="btn" id="copyKey">Copy</button></div>
+      <div class="row von" style="display:block"><span class="lbl">What to say</span>
+        <div class="phrases" id="phrases"></div></div>
+    </div>
+    <p class="note">A show you ask for lasts three hours, or as long as you say: <q>for an hour</q>, <q>for a day</q>. Until then every show is that one, the screensaver too, and the screen stays on. A new request replaces it; stop ends it. A rule for certain dates, such as Christmas, is one show instead.</p>
 
     <div class="sketch">
       <h2>Rules <span class="tag">stage three, a sketch</span></h2>
@@ -258,6 +292,8 @@ function fillProfiles() {
   $('#deleteP').disabled = current === everyday;
   $('#deleteP').title = current === everyday ? 'Make another profile the everyday one first.' : '';
   $('#nameRow').style.display = 'none'; $('#delRow').style.display = 'none';
+  $('#sayName').textContent = current;
+  if (typeof showPhrases === 'function') showPhrases();
 }
 function showProfile(name) {  // keep what's on screen, then put another profile there
   keep(); current = name; fillProfiles();
@@ -486,6 +522,63 @@ document.addEventListener('keydown', e => {
   else if (e.key === '0') { e.preventDefault(); setTextSize(0.8, true); }
 });
 
+// ---- Voice (Ben, 27 Nov 2026): Listen for Alexa is Windows' Run value for the listener, applied on OK
+let voiceState = null, voiceOn = true;
+const MASK = '••••••••••••••••';
+function vEsc(t) { const d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+function showPhrases() {
+  const person = (names[0] || [])[0] || 'Evie', rule = ((rulesData || [])[0] || {}).name || 'Christmas';
+  const rows = [['Open photo box', 'the show, as the screensaver runs it'],
+                ['Ask photo box to show ' + person, "someone's photos from any year; two names for both"],
+                ['Ask photo box to show ' + person + ' for a day', 'as long as you say; three hours if you don\'t'],
+                ['Ask photo box to show ' + rule, 'one of your rules, out of season too'],
+                ['Ask photo box to play ' + current, 'the show with one of your profiles'],
+                ["Ask photo box who's this", "who's on screen, and when it was taken"],
+                ['Ask photo box to stop', 'ends the show']];
+  $('#phrases').innerHTML = rows.map(([say, what]) => `<q>${vEsc(say)}</q><span>${vEsc(what)}</span>`).join('');
+}
+function showVoice() {
+  const v = voiceState || {};
+  setOn($('#listenRow'), voiceOn);
+  document.querySelectorAll('#voice .von').forEach(e => e.classList.toggle('hide', !voiceOn));
+  $('#sayLine').classList.toggle('hide', !voiceOn);
+  let line;
+  if (!voiceState) line = '<span class="dotlive bad"></span>256bit7 couldn\'t read the voice settings.';
+  else if (!voiceOn) line = '<span class="dotlive off"></span>' + (v.on ? 'Off once you press OK.' : "Off. Alexa can't start a show.");
+  else if (!v.on) line = '<span class="dotlive off"></span>Listening starts when you press OK.';
+  else if (!v.listening) line = '<span class="dotlive bad"></span>Not listening just now. OK starts it.';
+  else line = '<span class="dotlive"></span><b>Listening.</b> ' + (v.last ? 'Last asked: ' + vEsc(v.last) + '.' : 'Nothing asked yet.');
+  $('#listenStatus').innerHTML = line;
+  const problem = voiceOn && v.problem;
+  $('#voiceProblem').classList.toggle('hide', !problem);
+  $('#voiceProblem').innerHTML = problem ? '<span class="dotlive bad"></span>' + vEsc(v.problem) : '';
+  $('#addr').textContent = v.address || 'Tailscale not found';
+  $('#copyAddr').disabled = !v.address;
+  showPhrases();
+}
+function copied(btn) { const t = btn.textContent; btn.textContent = 'Copied'; setTimeout(() => { btn.textContent = t; }, 1500); }
+function wireVoice(v) {
+  voiceState = v; voiceOn = !!(v && v.on); showVoice();
+  $('#listenRow').onclick = () => { voiceOn = !voiceOn; showVoice(); };
+  $('#copyAddr').onclick = async () => { if (voiceState && voiceState.address) { await pywebview.api.copy(voiceState.address); copied($('#copyAddr')); } };
+  $('#showKey').onclick = async () => {
+    const k = $('#key'), hidden = k.textContent === MASK;
+    k.textContent = hidden ? await pywebview.api.voice_key() : MASK; $('#showKey').textContent = hidden ? 'Hide' : 'Show';
+  };
+  $('#copyKey').onclick = async () => { await pywebview.api.copy(await pywebview.api.voice_key()); copied($('#copyKey')); };
+}
+// ---- Asked for: what Alexa was asked for holds for a while (asked.py); End Now goes back to the everyday show
+function showAsked(a) {
+  $('#asked').classList.toggle('hide', !a);
+  if (!a) return;
+  const what = a.kind === 'profile'
+    ? `Every show runs that profile until then, its rules too. Then it's ${vEsc(everyday)} again.`
+    : `Every show is ${a.kind === 'who' ? vEsc(a.label) + "'s photos" : vEsc(a.label)} until then, the screensaver too. The day's plan comes back after.`;
+  $('#askedText').innerHTML = `Asked for: <b>${vEsc(a.label)}</b> ${vEsc(a.until_text)}<small>${what}</small>`;
+}
+$('#endNow').onclick = async () => { await pywebview.api.end_asked(); showAsked(null); msg.textContent = 'Back to the everyday show.'; };
+function voiceChanged() { return voiceState && (voiceOn !== voiceState.on || (voiceOn && !voiceState.listening)); }
+
 async function startLive() {
   document.body.classList.add('live'); document.documentElement.classList.add('live');
   const r = await pywebview.api.load();
@@ -496,6 +589,7 @@ async function startLive() {
   fillSources(r.settings, r.status);
   names = r.status.names || []; tagNames = r.status.tag_names || []; rulesData = profiles[current].rules || []; ruleCounts = r.status.rule_counts || [];
   fillBirthdays(r.settings); fillRules(); $('#today').textContent = r.status.today || '';
+  wireVoice(r.voice); showAsked(r.asked);
   document.querySelectorAll('#show button').forEach(b => b.addEventListener('click', todayLine));
   $('#refreshBtn').onclick = () => { $('#refreshBtn').disabled = true; msg.textContent = 'Refreshing.'; pywebview.api.refresh(); };
   $('#signBtn').onclick = async () => {
@@ -504,8 +598,9 @@ async function startLive() {
   };
   $('#previewBtn').onclick = async () => { await pywebview.api.save(values()); pywebview.api.preview(current); };
   $('#cancelBtn').onclick = () => pywebview.api.close();
-  $('#okBtn').onclick = async () => { await pywebview.api.save(values()); pywebview.api.close(); };
+  $('#okBtn').onclick = async () => { if (voiceChanged()) await pywebview.api.voice(voiceOn); await pywebview.api.save(values()); pywebview.api.close(); };
 }
+showPhrases();  // opened as a file: the mock-up's phrases
 window.addEventListener('pywebviewready', startLive);
 </script>
 </body>

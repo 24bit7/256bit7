@@ -1,0 +1,45 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "photo box",
+      "intents": [
+        {
+          "name": "OpenIntent",
+          "slots": [],
+          "samples": ["start", "start the show", "open", "show my photos", "show the photos", "show photos",
+                      "show everything", "show everyone"]
+        },
+        {
+          "name": "ShowIntent",
+          "slots": [{"name": "query", "type": "AMAZON.SearchQuery"}],
+          "samples": ["show {query}", "show me {query}", "show photos of {query}", "show me photos of {query}",
+                      "show pictures of {query}", "show me pictures of {query}"]
+        },
+        {
+          "name": "PlayIntent",
+          "slots": [{"name": "query", "type": "AMAZON.SearchQuery"}],
+          "samples": ["play {query}", "put on {query}", "play profile {query}", "play the profile {query}"]
+        },
+        {
+          "name": "WhoIntent",
+          "slots": [],
+          "samples": ["who's this", "who is this", "who's that", "who is that", "who's in this", "who is in this",
+                      "who's in this photo", "who is in this photo", "who's in this picture", "who's on screen",
+                      "who is on screen", "when was this", "when was this taken"]
+        },
+        {
+          "name": "StopShowIntent",
+          "slots": [],
+          "samples": ["stop the show", "end the show", "close the show", "turn the show off", "turn it off",
+                      "close", "finish"]
+        },
+        {"name": "AMAZON.HelpIntent", "samples": []},
+        {"name": "AMAZON.StopIntent", "samples": []},
+        {"name": "AMAZON.CancelIntent", "samples": []},
+        {"name": "AMAZON.NavigateHomeIntent", "samples": []},
+        {"name": "AMAZON.FallbackIntent", "samples": []}
+      ],
+      "types": []
+    }
+  }
+}

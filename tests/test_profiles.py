@@ -133,6 +133,7 @@ def test_the_scr_passes_a_profile_name_after_s(monkeypatch):
     got = []
     monkeypatch.setattr(settings_mod, "load", lambda path: {})
     monkeypatch.setattr(show, "run", lambda *a, **k: got.append(k.get("profile")))
+    monkeypatch.setattr(main, "first_show", lambda: True)  # no other show on
     assert main.main(["256bit7.scr", "/s", "Nana", "Special"]) == 0
     assert main.main(["256bit7.scr", "/s"]) == 0
     assert got == ["Nana Special", None]

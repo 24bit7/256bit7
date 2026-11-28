@@ -10,6 +10,13 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def asked_in_tmp(monkeypatch, tmp_path):
+    """What Alexa was asked for (asked.py) goes to the test's own folder, never the app's cache."""
+    import paths
+    monkeypatch.setattr(paths, "ASKED", tmp_path / "asked.json")
+
+
+@pytest.fixture(autouse=True)
 def no_pauses(monkeypatch):
     """The refresh paces its group searches; the tests need not wait."""
     import photos

@@ -18,9 +18,66 @@ def mode(argv):
     arg = (argv[1] if len(argv) > 1 else "").strip().lower().lstrip("/-")
     if arg.startswith("s"):
         return "show"
+    if arg == "listen":
+        return "listen"
     if arg.startswith("p"):
         return "preview"
     return "config"
+
+
+def show_args(rest):
+    """What follows /s: --who Name (as often as needed), --rule Name and --voice from the listener;
+    any other words are a profile's name, as Preview passes it."""
+    out, words, it = {"profile": None, "who": [], "rule_name": None, "voice": False, "until": None}, [], iter(rest)
+    for a in it:
+        if a == "--who":
+            name = next(it, "").strip()
+            if name:
+                out["who"].append(name)
+        elif a == "--rule":
+            out["rule_name"] = next(it, "").strip() or None
+        elif a == "--voice":
+            out["voice"] = True
+        elif a == "--until":
+            try:
+                out["until"] = float(next(it, ""))
+            except ValueError:
+                pass
+        else:
+            words.append(a)
+    out["profile"] = " ".join(words).strip() or None
+    return out
+
+
+def with_asked(args, now=None):
+    """A show that names nothing (Windows' own, or "open photo box") shows what Alexa was asked for
+    while that lasts (asked.py), and ends when it's up."""
+    if args["profile"] or args["who"] or args["rule_name"]:
+        return args
+    import asked
+    data = asked.current(paths.ASKED, now)
+    if not data:
+        return args
+    until = min(args["until"] or data["until"], data["until"])
+    return {**args, **asked.show_args(data), "until": until}
+
+
+_mutex = []  # held for the life of the process
+
+
+def first_show(kernel32=None):
+    """True unless another show holds the mutex. Windows starts its screensaver after five idle
+    minutes even over a show Alexa started (nobody touches anything while watching), so a plain /s
+    steps aside rather than replace it."""
+    try:
+        import ctypes
+        k = kernel32 or ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = k.CreateMutexW(None, False, "Local\\256bit7-show")
+        err = k.GetLastError() if kernel32 is not None else ctypes.get_last_error()
+        _mutex.append(handle)
+        return err != 183  # ERROR_ALREADY_EXISTS
+    except Exception:
+        return True
 
 
 def log(msg):
@@ -35,12 +92,18 @@ def main(argv):
         return 0
     try:
         if m == "show":
+            # Windows passes /s alone; Preview adds a profile's name after it, the listener what Alexa heard
+            rest = argv[2:]
+            if not first_show() and not rest:
+                log("a show is on already, so Windows' screensaver steps aside")
+                return 0
             import settings
             import show
             from cli import amazon
-            # Windows passes /s alone; Preview (and, later, Alexa) add a profile's name after it
-            show.run(settings.load(paths.SETTINGS), paths.DB, paths.PHOTOS, amazon, log=log,
-                     profile=" ".join(argv[2:]) or None)
+            show.run(settings.load(paths.SETTINGS), paths.DB, paths.PHOTOS, amazon, log=log, **with_asked(show_args(rest)))
+        elif m == "listen":
+            import listen
+            return listen.run(log=listen.file_log(paths.LISTEN_LOG))
         else:
             import config
             config.run(paths.config_paths(), log=log)

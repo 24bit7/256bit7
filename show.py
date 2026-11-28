@@ -7,10 +7,13 @@ two ready, fetching screen-sized copies from Amazon when they aren't cached yet
 and falling back to what is cached when Amazon can't be reached. If the index is
 a day old, a second thread refreshes it meanwhile.
 """
+import json
+import os
 import queue
 import random
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -182,7 +185,7 @@ class Feeder:
             if self.served % 10 == 0:
                 self.log(f"feeder: {self.served} photos served, {'offline' if self.offline else 'online'}")
             item = {"src": file_url(path), "taken": p.taken, "name": p.name, "id": p.id,
-                    "source": self.names.get(p.owner, "")}
+                    "source": self.names.get(p.owner, ""), "people": list(p.people)}
             if p is special:
                 item["years_ago"] = self.lib._now().date().year - p.date.year
                 item["linger"] = self.otd_linger
@@ -235,6 +238,58 @@ def nudge_cursor(user32=None):
         return False
 
 
+def to_front(user32=None, pid=None, title="256bit7"):
+    """Put this process's show window in front, for a show Alexa started (27 Nov 2026: with
+    Chrome in front, a show started from the listener opened behind it). Windows only lets the
+    process the user last used take the front. The show keeps itself on top whatever happens,
+    joins the front window's input for a moment, and if that isn't enough taps Alt, which makes it
+    the last process to send input (the page ends the show on a key going down, and this one
+    goes down in the window in front, not the show's).
+    True when the show is in front afterwards."""
+    import ctypes
+    from ctypes import wintypes
+    try:
+        u = user32 or ctypes.windll.user32
+        pid = pid or os.getpid()
+        found = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def each(h, _):
+            owner = wintypes.DWORD()
+            u.GetWindowThreadProcessId(h, ctypes.byref(owner))
+            buf = ctypes.create_unicode_buffer(64)
+            u.GetWindowTextW(h, buf, 64)
+            if owner.value == pid and buf.value == title and u.IsWindowVisible(h):
+                found.append(h)
+            return True
+        u.EnumWindows(each, 0)
+        if not found:
+            return False
+        hwnd = found[0]
+        HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE = -1, 0x2, 0x1
+        u.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE)
+        front = u.GetForegroundWindow()
+        if front == hwnd:
+            return True
+        theirs = u.GetWindowThreadProcessId(front, None)
+        mine = u.GetWindowThreadProcessId(hwnd, None)
+        joined = bool(theirs) and theirs != mine and u.AttachThreadInput(theirs, mine, True)
+        try:
+            u.BringWindowToTop(hwnd)
+            u.SetForegroundWindow(hwnd)
+        finally:
+            if joined:
+                u.AttachThreadInput(theirs, mine, False)
+        if u.GetForegroundWindow() != hwnd:
+            VK_MENU, KEYEVENTF_KEYUP = 0x12, 0x2
+            u.keybd_event(VK_MENU, 0, 0, 0)
+            u.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
+            u.SetForegroundWindow(hwnd)
+        return u.GetForegroundWindow() == hwnd
+    except Exception:
+        return False
+
+
 class Api:
     """What the page can call: pywebview exposes the public methods.
 
@@ -243,25 +298,34 @@ class Api:
     window attribute had pywebview serialising the browser until the recursion
     limit)."""
 
-    def __init__(self, feeder, settings, wait=15):
+    def __init__(self, feeder, settings, wait=15, note=None, front=None):
         self._feeder = feeder
         self._settings = settings
         self._wait = wait
         self._on_quit = lambda: None
+        self._note = note or (lambda item: None)  # what's on screen, for who's this
+        self._front = front  # a show Alexa started comes to the front (to_front)
 
     def settings(self):
         return dict(self._settings)
 
     def next(self):
         try:
-            return self._feeder.ready.get(timeout=self._wait)
+            item = self._feeder.ready.get(timeout=self._wait)
         except queue.Empty:
             return {"empty": True, "message": self._feeder.message()}
+        try:
+            self._note(item)
+        except Exception as e:
+            self._feeder.log(f"now showing not noted: {e}")
+        return item
 
     def quit(self):
         self._on_quit()
 
     def hide_cursor(self):
+        if self._front:
+            self._feeder.log(f"in front: {self._front()}")
         self._feeder.log(f"cursor nudged: {nudge_cursor()}")
 
     def log(self, msg):
@@ -287,9 +351,54 @@ def refresh_in_background(db, photos_dir, open_amazon, log=None):
     threading.Thread(target=work, daemon=True).start()
 
 
-def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=None, profile=None):
+def voice_plan(settings, show_rule=None, who=(), rule_name=None):
+    """What Alexa asked for, as a plan that beats birthdays and rules for this show: only these
+    people's photos from any year, or one of the profile's rules, out of season and outside its
+    hours. None when nothing was asked for, or the rule isn't the profile's."""
+    who = tuple(w for w in who if w)
+    if who:
+        return rules_mod.Plan(" and ".join(who), rules_mod.Matcher(show_rule, people=who), False, who)
+    if rule_name:
+        for r in settings_mod.plan_pieces(settings)[1]:
+            if r.name.lower() == rule_name.strip().lower():
+                return rules_mod.Plan(r.name, rules_mod.Matcher(show_rule, rule=replace(r, hours=None)), False)
+    return None
+
+
+def note_showing(path, what, item=None):
+    """Write what's on screen beside the show's process id: how the listener finds the show to end
+    it and answers who's this. Written whole each time, so a reader never sees half."""
+    photo = None if item is None else {"people": list(item.get("people") or []), "taken": item.get("taken"),
+                                       "source": item.get("source", "")}
+    tmp = Path(str(path) + ".tmp")
+    tmp.write_text(json.dumps({"pid": os.getpid(), "what": what, "photo": photo}), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def forget_showing(path):
+    """Remove the note, if it's still this show's."""
+    try:
+        if json.loads(Path(path).read_text(encoding="utf-8")).get("pid") == os.getpid():
+            Path(path).unlink()
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def keep_awake():
+    """A show Alexa started has no screensaver timer behind it, so it asks Windows to keep the
+    screen on while it runs (the main thread's state, which lasts as long as the window does)."""
+    try:
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED = 0x80000000, 0x1, 0x2
+        return bool(ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED))
+    except Exception:
+        return False
+
+
+def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=None, profile=None,
+        who=(), rule_name=None, voice=False, now_path=None, until=None):
     """Open the screensaver and block until it quits: the everyday profile, or the one named,
-    for this show only."""
+    for this show only. Alexa adds `who` or `rule_name` (voice_plan) and `voice`."""
     import webview  # here, so the tests never load it
 
     settings = settings_mod.flat(settings, profile)
@@ -301,12 +410,37 @@ def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=N
                     otd_every=settings.get("otd_every", 0) if settings.get("on_this_day") else 0,
                     otd_linger=settings.get("otd_linger", 0))
     birthdays, rule_defs = settings_mod.plan_pieces(settings)
-    feeder.plan_for = lambda now: rules_mod.plan_for(now, birthdays, rule_defs, show_rule)
+    asked = voice_plan(settings, show_rule, who, rule_name)
+    if asked:
+        feeder.plan_for = lambda now: asked
+        if log:
+            log(f"asked for: {asked.label}")
+    else:
+        feeder.plan_for = lambda now: rules_mod.plan_for(now, birthdays, rule_defs, show_rule)
+    if voice and log:
+        log(f"screen kept on: {keep_awake()}")
+    now_path = now_path or paths.NOW_SHOWING
+    what = asked.label if asked else settings.get("profile", "")
+    try:
+        note_showing(now_path, what)
+    except OSError:
+        pass
     feeder.start()
     refresh_in_background(db, photos_dir, open_amazon, log)
-    api = Api(feeder, settings)
+    api = Api(feeder, settings, note=lambda item: note_showing(now_path, what, item), front=to_front if voice else None)
     window = webview.create_window("256bit7", file_url(PAGE), js_api=api, fullscreen=fullscreen,
                                    frameless=True, background_color="#000000")
     api._on_quit = window.destroy
-    webview.start(private_mode=True)
-    feeder.stop.set()
+    if until:  # a show Alexa asked for ends when its time is up, and the screen can sleep
+        import threading
+        import time
+        timer = threading.Timer(max(0.0, until - time.time()), window.destroy)
+        timer.daemon = True
+        timer.start()
+        if log:
+            log(f"ends at {time.strftime('%H:%M on %d %b', time.localtime(until))}")
+    try:
+        webview.start(private_mode=True)
+    finally:
+        feeder.stop.set()
+        forget_showing(now_path)
