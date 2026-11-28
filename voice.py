@@ -9,7 +9,6 @@ The card also shows the address to paste into the skill, from Tailscale itself (
 with /256bit7 on the end) and whether the Funnel passes that path here, the key, and the last
 thing Alexa asked.
 """
-import codecs
 import json
 import subprocess
 from datetime import datetime
@@ -135,6 +134,7 @@ def apply(on, p, winreg=None, alive=listen.alive, popen=subprocess.Popen, kill=l
 
 
 def copy(text, run=subprocess.run):
-    """Text onto the clipboard, for the card's Copy buttons."""
-    run(["clip"], input=codecs.BOM_UTF16_LE + str(text).encode("utf-16-le"), creationflags=listen.NO_WINDOW, check=False)
+    """Text onto the clipboard, for the card's Copy buttons. Plain bytes: the address and the key are
+    always plain letters, digits and punctuation, and clip keeps a byte-order mark as a character."""
+    run(["clip"], input=str(text).encode("ascii", "ignore"), creationflags=listen.NO_WINDOW, check=False)
     return True

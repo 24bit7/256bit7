@@ -135,10 +135,12 @@ def test_no_tailscale_or_no_funnel_path_says_so():
     assert voice.address(tailscale(ME, served_not_funnelled))[1] == voice.NO_FUNNEL
 
 
-def test_copy_hands_clip_unicode(monkeypatch):
+def test_copy_hands_clip_the_text_and_nothing_before_it():
+    """28 Nov 2026: a byte-order mark in front reached the clipboard, and pasted into the
+    Alexa console it put an invisible character ahead of the key, so every request was refused."""
     got = []
-    voice.copy("https://x/256bit7", run=lambda cmd, **kw: got.append((cmd, kw["input"])))
-    assert got == [(["clip"], b"\xff\xfe" + "https://x/256bit7".encode("utf-16-le"))]
+    voice.copy("k7Qm2xVb9pLr4tYw", run=lambda cmd, **kw: got.append((cmd, kw["input"])))
+    assert got == [(["clip"], b"k7Qm2xVb9pLr4tYw")]
 
 
 def test_the_settings_window_loads_even_when_voice_cannot_be_read(tmp_path, monkeypatch):
