@@ -33,7 +33,7 @@ def test_round_trip(tmp_path):
         "effects": ["fade", "drift"], "hold": 12, "backdrop": False, "caption": True, "show": "people_and_scenery",
         "source": True, "sources": {"A1": "Jo"}}
     assert got["on_this_day"] is False and got["otd_every"] == 7 and got["otd_linger"] == 15
-    assert got["birthdays"] == {} and len(got["rules"]) == 5  # the pre-built rules, seeded
+    assert got["birthdays"] == {} and len(got["rules"]) == 6  # the pre-built rules, seeded
     assert json.loads(path.read_text())["profiles"]["Home"]["hold"] == 12
 
 

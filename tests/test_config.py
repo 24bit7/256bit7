@@ -37,7 +37,7 @@ def test_status_counts_the_library(tmp_path):
     assert st["refreshed"].startswith("today at")
     assert st["signed_in"] is False and st["cache_mb"] == 0 and st["cap_mb"] == 100
     assert st["owners"] == [{"id": "AOWNER1", "count": 2, "me": True}]
-    assert st["names"] == [["Evie", 1]] and len(st["rule_counts"]) == 5 and st["today"].startswith("Today, ")
+    assert st["names"] == [["Evie", 1]] and len(st["rule_counts"]) == 6 and st["today"].startswith("Today, ")
     assert "plant" in st["tag_names"]
 
 

@@ -69,8 +69,8 @@ def test_april_fools_is_added_once_to_settings_from_before_it(tmp_path):
     old = {"profiles": {"Home": {"rules": [{"name": "Christmas", "kind": "dates", "start": [12, 20], "end": [12, 27]}]},
                         "Nana Special": {"rules": []}}, "everyday": "Home"}
     s = settings_mod.clean(old)
-    assert [r["name"] for r in s["profiles"]["Home"]["rules"]] == ["Christmas", "April Fools"]
-    assert [r["name"] for r in s["profiles"]["Nana Special"]["rules"]] == ["April Fools"]
+    assert [r["name"] for r in s["profiles"]["Home"]["rules"]] == ["Christmas", "Halloween Faces", "April Fools"]
+    assert [r["name"] for r in s["profiles"]["Nana Special"]["rules"]] == ["Halloween Faces", "April Fools"]
     assert "April Fools" in s["seeded"]
     path = tmp_path / "settings.json"
     settings_mod.save(s, path)
@@ -85,6 +85,51 @@ def test_april_fools_is_added_once_to_settings_from_before_it(tmp_path):
 def test_a_new_file_has_april_fools_once():
     names = [r["name"] for r in settings_mod.clean({})["profiles"]["Home"]["rules"]]
     assert names.count("April Fools") == 1 and len(names) == len(DEFAULT_RULES)
+
+
+# ---------- Halloween Faces (Ben, 28 Nov 2026) ----------
+
+def test_halloween_faces_beats_halloween_on_the_day_and_its_faces_are_zombies_and_demons(tmp_path):
+    rules = settings_mod.flat(settings_mod.clean({}))["rules"]
+    defs = settings_mod.plan_pieces(settings_mod.flat(settings_mod.clean({})))[1]
+    assert [r["name"] for r in rules].index("Halloween Faces") < [r["name"] for r in rules].index("Halloween")
+    on_the_day = plan_for(datetime(2027, 10, 31, 20, 0), [], defs)
+    assert on_the_day.label == "Halloween Faces" and on_the_day.silly and on_the_day.halloween
+    before = plan_for(datetime(2027, 10, 30, 20, 0), [], defs)
+    assert before.label == "Halloween" and not before.silly and not before.halloween
+    fools = plan_for(datetime(2027, 4, 1, 9, 0), [], defs)
+    assert fools.silly and not fools.halloween, "April Fools gets the everyday looks"
+    lib, am = library(tmp_path, [node(1, people=["Evie"]), node(2)])
+    feeder = Feeder(lib, lambda: am)
+    feeder.plan_for = lambda now: on_the_day
+    item = feeder.one()
+    assert item["silly"] is True and item["halloween"] is True and item["id"] == "node0001"
+    feeder.plan_for = lambda now: fools
+    assert "halloween" not in feeder.one()
+    lib.close()
+
+
+def test_halloween_faces_asked_for_by_voice_in_march_still_brings_zombies():
+    s = settings_mod.flat(settings_mod.clean({}))
+    assert voice_plan(s, rule_name="halloween faces").halloween is True
+    assert voice_plan(s, rule_name="april fools").halloween is False
+
+
+def test_a_rule_only_counts_as_halloween_with_silly_faces_ticked_and_31_october_in_its_days():
+    assert RuleDef("Spooky week", "dates", (10, 25), (11, 2), silly=True).halloween()
+    assert not RuleDef("Spooky week", "dates", (10, 25), (11, 2), silly=False).halloween()
+    assert not RuleDef("Bonfire", "dates", (11, 5), (11, 5), silly=True).halloween()
+    assert not RuleDef("Every day", "everyday", silly=True).halloween(), "every day isn't Halloween"
+
+
+def test_halloween_faces_goes_in_above_halloween_in_settings_from_before_it():
+    old = {"profiles": {"Home": {"rules": [{"name": "Christmas", "kind": "dates", "start": [12, 20], "end": [12, 27]},
+                                           {"name": "Halloween", "kind": "dates", "start": [10, 29], "end": [11, 1]},
+                                           {"name": "April Fools", "kind": "dates", "start": [4, 1], "end": [4, 1], "silly": True}]}},
+           "seeded": ["Christmas", "Halloween", "Guy Fawkes Night", "Easter weekend", "April Fools"]}
+    s = settings_mod.clean(old)
+    assert [r["name"] for r in s["profiles"]["Home"]["rules"]] == ["Christmas", "Halloween Faces", "Halloween", "April Fools"]
+    assert "Halloween Faces" in s["seeded"]
 
 
 # ---------- the turn ----------
@@ -162,15 +207,115 @@ def test_one_look_per_photo_never_the_same_twice_running(tmp_path):
         many = p.eval("Array.from({length: 300}, () => Silly.pickLook(3))")
         funny = p.eval("Silly.assign('Big Eyes', [true, false, true])")
         stuck = p.eval("Silly.assign('Moustache', [true, false, true])")
-    stickers = {"Sunglasses", "Moustache", "Party Hat", "Dog", "Googly Eyes"}
-    assert looks == ["Sunglasses", "Moustache", "Party Hat", "Dog", "Googly Eyes", "Big Eyes", "Tiny Mouth", "Big Head", "Squash", "Face Swap"]
-    assert set(small) == stickers, "no face big enough: a sticker"
+        spooky = p.eval("Array.from({length: 40}, () => Silly.pickLook(3, Math.random, true))")
+    stickers = {"Sunglasses", "Moustache", "Party Hat", "Dog", "Googly Eyes", "Santa Hat", "Cat Eyes"}
+    assert looks == ["Sunglasses", "Moustache", "Party Hat", "Dog", "Googly Eyes", "Santa Hat", "Cat Eyes", "Zombie", "Demon",
+                     "Big Eyes", "Tiny Mouth", "Big Head", "Squash", "Face Swap"]
+    assert set(small) == stickers, "no face big enough: a sticker or a painted face"
     assert set(one) == stickers | {"Big Eyes", "Tiny Mouth", "Big Head", "Squash"}, "one big face: no Face Swap"
-    assert "Face Swap" in many
+    assert "Face Swap" in many and not {"Zombie", "Demon"} & set(many), "Zombie and Demon only at Halloween"
+    assert set(spooky) == {"Zombie", "Demon"} and all(a != b for a, b in zip(spooky, spooky[1:])), "Halloween: the two, taking turns"
     for run in (small, one, many):
         assert all(a != b for a, b in zip(run, run[1:]))
     assert funny == ["Big Eyes", None, "Big Eyes"], "the small face is left as it is, not given a sticker"
     assert stuck == ["Moustache"] * 3, "every face gets the same sticker"
+
+
+# A drawn stand-in for the face tracker's 478 points: only the ones the looks use are placed, each
+# contour on an ellipse in the tracker's own order, the rest at the middle of the face. On a plain
+# grey 600 by 600 canvas, eyes 84 pixels apart. `nose` moves the nose tip across, as a turned head would.
+FACE_JS = """
+function face(nose = 0) {
+  const cx = 0.5, cy = 0.55, f = Array.from({length: 478}, () => ({x: cx, y: cy, z: 0}));
+  const put = (i, x, y) => { f[i] = {x: cx + x, y: cy + y, z: 0}; };
+  const ring = (idx, x, y, rx, ry, start, step) => idx.forEach((i, k) => {
+    const t = (start + k * step) * Math.PI / 180; put(i, x + Math.cos(t) * rx, y + Math.sin(t) * ry); });
+  ring([10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109], 0, 0, 0.17, 0.23, -90, 10);
+  ring([33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246], -0.07, -0.04, 0.035, 0.015, 180, 22.5);
+  ring([263,249,390,373,374,380,381,382,362,398,384,385,386,387,388,466], 0.07, -0.04, 0.035, 0.015, 0, 22.5);
+  ring([61,146,91,181,84,17,314,405,321,375,291,409,270,269,267,0,37,39,40,185], 0, 0.1, 0.05, 0.02, 180, -18);
+  ring([78,95,88,178,87,14,317,402,318,324,308,415,310,311,312,13,82,81,80,191], 0, 0.1, 0.04, 0.01, 180, -18);
+  put(468, -0.07, -0.04); put(473, 0.07, -0.04); put(1, nose, 0.03); put(2, nose * 0.8, 0.06);
+  put(105, -0.07, -0.08); put(334, 0.07, -0.08);
+  return f;
+}
+function grey() { const c = document.createElement('canvas'); c.width = c.height = 600; const g = c.getContext('2d'); g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, 600, 600); return c; }
+function at(c, x, y) { return Array.from(c.getContext('2d').getImageData(Math.round(x * 600), Math.round(y * 600), 1, 1).data.slice(0, 3)); }
+function where(c, x0, y0, x1, y1, test) {  // the pixels in a box that pass the test: how many, and their middle
+  const d = c.getContext('2d').getImageData(x0, y0, x1 - x0, y1 - y0).data; let n = 0, sx = 0;
+  for (let i = 0; i < d.length; i += 4) if (test(d[i], d[i + 1], d[i + 2])) { n++; sx += x0 + (i / 4) % (x1 - x0); }
+  return { n, x: n ? sx / n : null };
+}
+"""
+
+
+def dressed(tmp_path, script):
+    (tmp_path / "t.html").write_text(f'<!doctype html><base href="{UI.as_uri()}/"><script src="silly.js"></script><script>{FACE_JS}</script>', encoding="utf-8")
+    with edge.Page((tmp_path / "t.html").as_uri()) as p:
+        return p.eval(script)
+
+
+@needs_edge
+def test_zombie_and_demon_colour_the_skin_but_leave_the_eyes_teeth_and_hairline_alone(tmp_path):
+    """Ben, 28 Nov 2026: the first mock-up was rough round the edges. The paint keeps to the face,
+    fades out up the forehead, and the whites of the eyes and the teeth stay as they were."""
+    got = dressed(tmp_path, """(() => {
+      const out = {};
+      for (const look of ['Zombie', 'Demon']) {
+        const c = grey(), note = Silly.dress(c, [face()], look);
+        out[look] = { note, cheek: at(c, 0.6, 0.58), eye: at(c, 0.43, 0.51), teeth: at(c, 0.5, 0.65),
+                      brow: at(c, 0.5, 0.45), hairline: at(c, 0.5, 0.37), outside: at(c, 0.1, 0.9) };
+      }
+      return out;
+    })()""")
+    z, d = got["Zombie"], got["Demon"]
+    assert z["note"] == "Zombie on 1 face" and d["note"] == "Demon on 1 face"
+    r, g, b = z["cheek"]
+    assert g > r + 10 and g > b + 10, f"a zombie's cheek is green: {z['cheek']}"
+    r, g, b = d["cheek"]
+    assert r > g + 40 and r > b + 40, f"a demon's cheek is red: {d['cheek']}"
+    spread = lambda px: max(px) - min(px)  # noqa: E731
+    for look in (z, d):
+        assert look["outside"] == [128, 128, 128], "nothing outside the face"
+        assert all(abs(v - 128) <= 12 for v in look["teeth"]), f"the teeth are left alone: {look['teeth']}"
+        assert spread(look["hairline"]) < spread(look["brow"]) * 0.6, f"the colour fades out before the hairline: {look}"
+    assert all(abs(v - 128) <= 12 for v in z["eye"]), f"a zombie's eye whites are left alone: {z['eye']}"
+
+
+@needs_edge
+def test_cat_eyes_put_a_slit_pupil_in_a_green_eye(tmp_path):
+    got = dressed(tmp_path, """(() => { const c = grey(), note = Silly.dress(c, [face()], 'Cat Eyes');
+      return { note, pupil: at(c, 0.43, 0.51), iris: at(c, 0.43 + 12 / 600, 0.51) }; })()""")
+    assert got["note"] == "Cat Eyes on 1 face"
+    assert sum(got["pupil"]) + 200 < sum(got["iris"]), f"a dark slit down the middle (the glow tints it): {got}"
+    r, g, b = got["iris"]
+    assert g > 150 and g > b + 60, f"green round it: {got['iris']}"
+
+
+@needs_edge
+def test_the_santa_hat_and_horns_sit_on_the_head_and_follow_it_round(tmp_path):
+    """Ben, 28 Nov 2026: "the hats are off, in the wrong position". They were hung from the top of the
+    face, so on a turned head the hat sat on the forehead. They go on the head now, so when the face
+    turns the hat and horns move back over the skull, away from the way the nose points."""
+    got = dressed(tmp_path, """(() => {
+      const red = (r, g, b) => r > g + 60 && r > b + 60, horn = (r, g, b) => r + g + b < 150 && r >= g;
+      const top = Math.round(0.32 * 600), out = {};
+      for (const [name, nose] of [['ahead', 0], ['turned', 0.12]]) {
+        const hat = grey(); Silly.dress(hat, [face(nose)], 'Santa Hat');
+        const dem = grey(); Silly.dress(dem, [face(nose)], 'Demon');
+        out[name] = { hat: where(hat, 0, 0, 600, top, red), horns: where(dem, 0, 0, 600, top, horn),
+                      chin: at(hat, 0.5, 0.75) };
+      }
+      return out;
+    })()""")
+    ahead, turned = got["ahead"], got["turned"]
+    assert ahead["hat"]["n"] > 5000, f"a hat above the face: {ahead}"
+    assert abs(ahead["hat"]["x"] - 300) < 40, f"over the middle of a head facing the camera: {ahead['hat']['x']}"
+    assert ahead["chin"] == [128, 128, 128], "nothing on the face itself"
+    assert ahead["horns"]["n"] > 100, f"horns above the face: {ahead}"
+    assert abs(ahead["horns"]["x"] - 300) < 30, f"a horn either side of the middle: {ahead['horns']['x']}"
+    assert turned["hat"]["x"] < ahead["hat"]["x"] - 25, f"the nose turns right, the hat moves back over the skull: {got}"
+    assert turned["horns"]["x"] < ahead["horns"]["x"] - 15, f"and so do the horns: {got}"
 
 
 FAKE_API = """<script>

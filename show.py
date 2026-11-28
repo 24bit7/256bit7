@@ -188,6 +188,8 @@ class Feeder:
                     "source": self.names.get(p.owner, ""), "people": list(p.people), "turn": p.turn}
             if plan and plan.silly and p.faces:  # while a Silly Faces rule runs, every photo with a face (ui/silly.js)
                 item["silly"] = True
+                if plan.halloween:  # Zombie and Demon (rules.RuleDef.halloween)
+                    item["halloween"] = True
             if p is special:
                 item["years_ago"] = self.lib._now().date().year - p.date.year
                 item["linger"] = self.otd_linger
@@ -374,7 +376,7 @@ def voice_plan(settings, show_rule=None, who=(), rule_name=None):
     if rule_name:
         for r in settings_mod.plan_pieces(settings)[1]:
             if r.name.lower() == rule_name.strip().lower():
-                return rules_mod.Plan(r.name, rules_mod.Matcher(show_rule, rule=replace(r, hours=None)), False, silly=r.silly)
+                return rules_mod.Plan(r.name, rules_mod.Matcher(show_rule, rule=replace(r, hours=None)), False, silly=r.silly, halloween=r.halloween())
     return None
 
 

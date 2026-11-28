@@ -13,12 +13,25 @@
 // faces only show on a big face (28 Nov shots: on a small face Big Eyes looked like nothing had
 // happened), so a small face in a funny-face photo is left as it is, and a photo of small faces
 // only gets a sticker. Face Swap needs two big faces (on two small ones it came out as a smudge).
+//
+// Santa Hat, Cat Eyes, Zombie and Demon came after (Ben, 28 Nov, from the new-looks mock-up). They
+// go on every face, small ones too, like the stickers. Zombie and Demon recolour the skin, keeping
+// its light and texture, with a soft edge that fades at the hairline and leaves the eyes and teeth
+// alone. The hat and horns sit on the head rather than the face, allowing for which way it's
+// turned, and get a shadow and the photo's light so they don't look pasted on.
 (function () {
   const BASE = new URL('vendor/mediapipe/', document.baseURI).href;
   const STICKERS = { 'Sunglasses': 'sunglasses', 'Moustache': 'moustache', 'Party Hat': 'hat', 'Dog': 'dog', 'Googly Eyes': 'googly' };
+  const PAINTS = ['Santa Hat', 'Cat Eyes', 'Zombie', 'Demon'];
   const FUNNY = ['Big Eyes', 'Tiny Mouth', 'Big Head', 'Squash'];
-  const LOOKS = [...Object.keys(STICKERS), ...FUNNY, 'Face Swap'];
+  const LOOKS = [...Object.keys(STICKERS), ...PAINTS, ...FUNNY, 'Face Swap'];
+  const everyFace = l => !!STICKERS[l] || PAINTS.includes(l);  // looks that suit a face of any size
+  const SPOOKY = ['Zombie', 'Demon'];  // a Silly Faces rule that takes in 31 October gets these, and only it does
   const BIG = 0.07;  // eye to eye, as a share of the photo's shorter side, for a face big enough to warp
+  const EYE_L = [33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246];
+  const EYE_R = [263,249,390,373,374,380,381,382,362,398,384,385,386,387,388,466];
+  const LIPS = [61,146,91,181,84,17,314,405,321,375,291,409,270,269,267,0,37,39,40,185];
+  const MOUTH_IN = [78,95,88,178,87,14,317,402,318,324,308,415,310,311,312,13,82,81,80,191];
   const OVAL = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
   let tracker = null, lastLook = null;
   let cv = null, ctx = null, faces = [];
@@ -149,6 +162,187 @@
     },
   };
 
+  // ---------- Santa Hat, Cat Eyes, Zombie and Demon ----------
+  function path(g, f, idx, shrink = 1, c = null) {
+    c = c || mid(frame(f).eyes, frame(f).mouth);
+    g.beginPath();
+    idx.forEach((i, n) => { const p = P(f, i), x = c.x + (p.x - c.x) * shrink, y = c.y + (p.y - c.y) * shrink; n ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.closePath();
+  }
+  function eyePath(g, f, idx, grow = 1) {
+    const pts = idx.map(i => P(f, i)), c = pts.reduce((a, p) => ({ x: a.x + p.x / pts.length, y: a.y + p.y / pts.length }), { x: 0, y: 0 });
+    g.beginPath(); pts.forEach((p, n) => { const x = c.x + (p.x - c.x) * grow, y = c.y + (p.y - c.y) * grow; n ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath();
+    return c;
+  }
+  // Whatever `fn` paints on a copy of the photo shows only inside the face, with a soft edge.
+  function onFace(f, fn, keepEyes = true) {
+    const F = frame(f), layer = document.createElement('canvas'); layer.width = cv.width; layer.height = cv.height;
+    const g = layer.getContext('2d'); g.drawImage(cv, 0, 0); fn(g, F);
+    const mask = document.createElement('canvas'); mask.width = cv.width; mask.height = cv.height;
+    const m = mask.getContext('2d');
+    // the face, a little inside its outline, with a soft edge in proportion to the face
+    m.filter = `blur(${Math.max(1.5, F.w * 0.035)}px)`; m.fillStyle = '#fff'; path(m, f, OVAL, 0.93); m.fill();
+    // fade out over the top of the forehead, so it never meets the hairline with a line
+    m.filter = 'none'; m.globalCompositeOperation = 'destination-in';
+    const up = { x: Math.sin(F.a), y: -Math.cos(F.a) }, brow = mid(P(f, 105), P(f, 334));
+    const fade = m.createLinearGradient(brow.x, brow.y, brow.x + up.x * F.h * 0.38, brow.y + up.y * F.h * 0.38);
+    fade.addColorStop(0, 'rgba(255,255,255,1)'); fade.addColorStop(1, 'rgba(255,255,255,0)');
+    m.fillStyle = fade; m.fillRect(0, 0, cv.width, cv.height);
+    // the whites of the eyes and the teeth stay as they are
+    m.globalCompositeOperation = 'destination-out'; m.filter = `blur(${Math.max(1, F.d * 0.03)}px)`; m.fillStyle = '#000';
+    if (keepEyes) for (const idx of [EYE_L, EYE_R]) { eyePath(m, f, idx, 0.95); m.fill(); }
+    path(m, f, MOUTH_IN, 1, mid(P(f, 13), P(f, 14))); m.fill();
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(mask, 0, 0);
+    ctx.drawImage(layer, 0, 0);
+  }
+  function sockets(g, f, F, colour, r = 0.5) {
+    for (const idx of [EYE_L, EYE_R]) {
+      const c = eyePath(g, f, idx);
+      const grad = g.createRadialGradient(c.x, c.y, F.d * 0.05, c.x, c.y, F.d * r);
+      grad.addColorStop(0, colour); grad.addColorStop(1, 'rgba(0,0,0,0)');
+      g.globalCompositeOperation = 'multiply'; g.fillStyle = grad; g.fillRect(c.x - F.d, c.y - F.d, F.d * 2, F.d * 2);
+    }
+    g.globalCompositeOperation = 'source-over';
+  }
+  function slitEyes(f, F, inner, outer, glow, grow = 1.05) {
+    for (const [idx, iris] of [[EYE_L, 468], [EYE_R, 473]]) {
+      ctx.save(); eyePath(ctx, f, idx, grow); ctx.clip();
+      const c = P(f, iris), r = F.d * 0.3;
+      const grad = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r * 1.6);
+      grad.addColorStop(0, inner); grad.addColorStop(1, outer);
+      ctx.fillStyle = grad; ctx.fillRect(c.x - r * 3, c.y - r * 3, r * 6, r * 6);
+      ctx.translate(c.x, c.y); ctx.rotate(F.a);
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 0.18, r * 1.1, 0, 0, Math.PI * 2); ctx.fillStyle = '#050505'; ctx.fill();
+      ctx.beginPath(); ctx.ellipse(-r * 0.35, -r * 0.4, r * 0.12, r * 0.08, 0, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fill();
+      ctx.restore();
+      if (glow) {
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        const g2 = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, F.d * 0.45);
+        g2.addColorStop(0, glow); g2.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g2; ctx.fillRect(c.x - F.d, c.y - F.d, F.d * 2, F.d * 2); ctx.restore();
+      }
+    }
+  }
+  function head(f, F) {
+    const ux = { x: Math.cos(F.a), y: Math.sin(F.a) }, up = { x: Math.sin(F.a), y: -Math.cos(F.a) };
+    const on = q => q.x * ux.x + q.y * ux.y;
+    const a = on(P(f, 234)), b = on(P(f, 454)), half = Math.max(1, Math.abs(b - a) / 2);
+    // the nose tip sits about a cheek's half-width in front of the line between the cheeks
+    const yaw = Math.atan2(on(P(f, 1)) - (a + b) / 2, half);
+    const W = F.h * 0.85;   // a head is about as wide as 85 hundredths of brow-top to chin, whichever way it's turned
+    const at = (X, Z, U) => {   // X across the head, Z back from the forehead, U up from point 10
+      const t = X * Math.cos(yaw) - Z * Math.sin(yaw);
+      return { x: F.top.x + ux.x * t + up.x * U, y: F.top.y + ux.y * t + up.y * U };
+    };
+    return { yaw, W, at, ux, up, far: X => X * Math.sin(yaw) > 0 };
+  }
+  function santa(f, F) {
+    {
+      // the brim goes round the head just below where the forehead meets the hair, so its middle is behind the forehead
+      const H = head(f, F), ra = H.W * 0.56, rb = H.W * 0.68;
+      const base = H.at(0, rb * 0.92, -F.h * 0.05);
+      const w = Math.hypot(ra * Math.cos(H.yaw), rb * Math.sin(H.yaw)), h = F.h * 0.8;
+      ctx.save(); ctx.translate(base.x, base.y); ctx.rotate(F.a);
+      ctx.beginPath(); ctx.moveTo(-w, 0); ctx.bezierCurveTo(-w * 0.7, -h * 0.7, w * 0.2, -h * 1.05, w * 1.25, -h * 0.55);
+      ctx.bezierCurveTo(w * 0.6, -h * 0.55, w * 0.85, -h * 0.25, w, 0); ctx.closePath();
+      const red = ctx.createLinearGradient(-w, -h, w, 0); red.addColorStop(0, '#e0242c'); red.addColorStop(1, '#a80f17');
+      ctx.fillStyle = red; ctx.fill();
+      const fur = (x, y, rx, ry) => { const gr = ctx.createRadialGradient(x - rx * 0.3, y - ry * 0.5, 0, x, y, Math.max(rx, ry));
+        gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.7, '#ece7df'); gr.addColorStop(1, '#cfc7bb'); return gr; };
+      ctx.beginPath(); ctx.ellipse(0, -h * 0.02, w * 1.08, h * 0.13, 0, 0, Math.PI * 2); ctx.fillStyle = fur(0, -h * 0.02, w * 1.08, h * 0.13); ctx.fill();
+      ctx.beginPath(); ctx.arc(w * 1.25, -h * 0.55, w * 0.2, 0, Math.PI * 2); ctx.fillStyle = fur(w * 1.25, -h * 0.55, w * 0.2, w * 0.2); ctx.fill();
+      ctx.restore();
+    }
+  }
+  function zombie(f) {
+    {
+      onFace(f, (g, F) => {
+        g.globalCompositeOperation = 'color'; g.fillStyle = 'rgba(118,150,104,0.8)'; g.fillRect(0, 0, cv.width, cv.height);
+        g.globalCompositeOperation = 'multiply'; g.fillStyle = 'rgb(222,228,210)'; g.fillRect(0, 0, cv.width, cv.height);
+        g.globalCompositeOperation = 'source-over';
+        sockets(g, f, F, 'rgba(70,40,80,0.9)', 0.6);
+        g.filter = `blur(${Math.max(0.5, F.d * 0.02)}px)`; path(g, f, LIPS); g.globalCompositeOperation = 'multiply'; g.fillStyle = 'rgba(110,80,110,0.75)'; g.fill();
+        g.filter = 'none'; g.globalCompositeOperation = 'source-over';
+      });
+      // stitches across a cheek
+      const F = frame(f), a = P(f, 234), b = P(f, 61), s = { x: a.x + (b.x - a.x) * 0.2, y: a.y + (b.y - a.y) * 0.2 }, e = { x: a.x + (b.x - a.x) * 0.85, y: a.y + (b.y - a.y) * 0.85 };
+      sticker(F, () => {
+        ctx.save(); ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(70,20,25,0.85)'; ctx.lineWidth = Math.max(1, F.d * 0.03);
+        ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(e.x, e.y); ctx.stroke();
+        const n = 5, ang = Math.atan2(e.y - s.y, e.x - s.x) + Math.PI / 2, k = F.d * 0.08;
+        for (let i = 1; i < n; i++) { const t = i / n, x = s.x + (e.x - s.x) * t, y = s.y + (e.y - s.y) * t;
+          ctx.beginPath(); ctx.moveTo(x - Math.cos(ang) * k, y - Math.sin(ang) * k); ctx.lineTo(x + Math.cos(ang) * k, y + Math.sin(ang) * k); ctx.stroke(); }
+        ctx.restore();
+      });
+    }
+  }
+  function demon(f) {
+    {
+      onFace(f, (g, F) => {
+        g.globalCompositeOperation = 'color'; g.fillStyle = 'rgba(200,40,30,0.85)'; g.fillRect(0, 0, cv.width, cv.height);
+        g.globalCompositeOperation = 'multiply'; g.fillStyle = 'rgb(255,200,190)'; g.fillRect(0, 0, cv.width, cv.height);
+        g.globalCompositeOperation = 'source-over';
+        sockets(g, f, F, 'rgba(60,10,10,0.9)', 0.55);
+      }, false);
+      const F = frame(f);
+      slitEyes(f, F, '#fff3a0', '#ff5a00', 'rgba(255,90,0,0.55)');
+      // horns grow from the top of the head either side of the middle, the far one drawn first and a touch smaller
+      const H = head(f, F);
+      const sides = [-1, 1].sort((p, q) => (H.far(q * H.W) ? 1 : 0) - (H.far(p * H.W) ? 1 : 0));
+      sticker(F, () => { for (const s of sides) {
+        const at = H.at(s * H.W * 0.27, H.W * 0.12, F.h * 0.04), shrink = H.far(s * H.W) ? 0.9 : 1;
+        const lean = s * Math.max(0.35, Math.cos(H.yaw));
+        ctx.save(); ctx.translate(at.x, at.y); ctx.rotate(F.a);
+        const w = H.W * 0.075 * shrink, h = F.h * 0.36 * shrink;
+        // up and out, the tip curling back in
+        ctx.beginPath(); ctx.moveTo(-w, 0); ctx.bezierCurveTo(-w + lean * w * 1.6, -h * 0.45, lean * w * 2.2, -h * 0.8, lean * w * 1.3, -h);
+        ctx.bezierCurveTo(lean * w * 2.6, -h * 0.65, w + lean * w * 1.8, -h * 0.35, w, 0); ctx.closePath();
+        const grad = ctx.createLinearGradient(0, 0, s * w, -h); grad.addColorStop(0, '#5a0a0a'); grad.addColorStop(1, '#1a0202');
+        const sheen = ctx.createLinearGradient(-w, 0, w, 0); sheen.addColorStop(0, 'rgba(255,255,255,0)'); sheen.addColorStop(0.35, 'rgba(255,200,190,0.25)'); sheen.addColorStop(0.6, 'rgba(255,255,255,0)');
+        ctx.fillStyle = grad; ctx.fill(); ctx.fillStyle = sheen; ctx.fill(); ctx.restore();
+      } });
+    }
+  }
+  let grain = null;
+  function grainPattern(g) {
+    if (!grain) {
+      grain = document.createElement('canvas'); grain.width = grain.height = 128;
+      const gg = grain.getContext('2d'), d = gg.createImageData(128, 128);
+      for (let i = 0; i < d.data.length; i += 4) { const v = 128 + (Math.random() - 0.5) * 70; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
+      gg.putImageData(d, 0, 0);
+    }
+    return g.createPattern(grain, 'repeat');
+  }
+  function faceLight(F) {  // how bright the face is, 0 to 1, from a box around the eyes and nose
+    const x = Math.max(0, Math.round(F.eyes.x - F.d * 0.6)), y = Math.max(0, Math.round(F.eyes.y - F.d * 0.2));
+    const w = Math.max(1, Math.min(cv.width - x, Math.round(F.d * 1.2))), h = Math.max(1, Math.min(cv.height - y, Math.round(F.d * 0.8)));
+    const d = ctx.getImageData(x, y, w, h).data; let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+    return sum / (d.length / 4) / 255;
+  }
+  function sticker(F, draw) {
+    const light = faceLight(F);
+    const layer = document.createElement('canvas'); layer.width = cv.width; layer.height = cv.height;
+    const g = layer.getContext('2d');
+    const keep = ctx; ctx = g; draw(); ctx = keep;
+    g.globalCompositeOperation = 'source-atop'; g.globalAlpha = 0.18; g.fillStyle = grainPattern(g); g.fillRect(0, 0, cv.width, cv.height);
+    g.globalAlpha = 1;
+    // shadow first, then the sticker in the photo's light, very slightly soft
+    ctx.save();
+    ctx.filter = `blur(${Math.max(1, F.d * 0.08)}px) brightness(0)`; ctx.globalAlpha = 0.35;
+    ctx.drawImage(layer, F.d * 0.03, F.d * 0.06);
+    ctx.globalAlpha = 1;
+    ctx.filter = `blur(${Math.max(0.3, F.d * 0.006)}px) brightness(${Math.min(1.05, Math.max(0.6, 0.55 + light * 0.7)).toFixed(2)})`;
+    ctx.drawImage(layer, 0, 0);
+    ctx.restore();
+  }
+  const PAINT = {
+    'Santa Hat'(f, F) { sticker(F, () => santa(f, F)); },
+    'Cat Eyes'(f, F) { slitEyes(f, F, '#fbff7a', '#2fbf3a', 'rgba(120,255,90,0.45)', 1.35); },
+    'Zombie'(f) { zombie(f); },
+    'Demon'(f) { demon(f); },
+  };
+
   // ---------- warps ----------
   function warp(fields) {
     if (!fields.length) return;
@@ -236,15 +430,16 @@
   }
 
   // ---------- one look per photo ----------
-  // big: how many faces are big enough for a funny face
-  function pickLook(big, rnd = Math.random) {
-    const can = LOOKS.filter(l => l !== lastLook && (STICKERS[l] || (FUNNY.includes(l) && big > 0) || (l === 'Face Swap' && big > 1)));
+  // big: how many faces are big enough for a funny face; halloween: the rule takes in 31 October
+  function pickLook(big, rnd = Math.random, halloween = false) {
+    const can = LOOKS.filter(l => l !== lastLook && SPOOKY.includes(l) === halloween &&
+      (everyFace(l) || (FUNNY.includes(l) && big > 0) || (l === 'Face Swap' && big > 1)));
     lastLook = can[Math.floor(rnd() * can.length)];
     return lastLook;
   }
   // What each face gets for a look: the look itself, or null (a small face in a funny-face photo is left as it is).
   function assign(look, bigs) {
-    return bigs.map(b => (STICKERS[look] || look === 'Face Swap' || b) ? look : null);
+    return bigs.map(b => (everyFace(look) || look === 'Face Swap' || b) ? look : null);
   }
   function isBig(F) { return F.d >= BIG * Math.min(cv.width, cv.height); }
   function paint(look) {
@@ -252,6 +447,7 @@
     const gets = assign(look, F.map(isBig)), on = F.filter((x, k) => gets[k]);
     if (look === 'Face Swap') swapFaces();
     else if (WARPS[look]) warp(on.flatMap(WARPS[look]));
+    else if (PAINT[look]) on.forEach(x => PAINT[look](faces[x.i], x));
     else on.forEach(x => STICK[STICKERS[look]](x));
     const left = F.length - on.length;
     return `${look} on ${on.length} face${on.length === 1 ? '' : 's'}` + (left ? `, ${left} too small, left as ${left === 1 ? 'it is' : 'they are'}` : '');
@@ -276,10 +472,16 @@
     if (p.silly) {
       const lm = await load();
       faces = detect(lm);
-      notes.push(faces.length ? 'silly: ' + paint(pickLook(faces.filter(f => isBig(frame(f))).length)) : 'silly: no face found');
+      notes.push(faces.length ? 'silly: ' + paint(pickLook(faces.filter(f => isBig(frame(f))).length, Math.random, !!p.halloween)) : 'silly: no face found');
     }
     return { src: cv.toDataURL('image/jpeg', 0.92), note: notes.join(', '), width: cv.width, height: cv.height, faces: p.silly ? faces.length : null };
   }
 
-  window.Silly = { prepare, load, pickLook, assign, LOOKS };
+  // A look painted on faces already found, on a canvas of your own (the tests use it with a drawn face).
+  function dress(canvas, found, look) {
+    cv = canvas; ctx = canvas.getContext('2d', { willReadFrequently: true }); faces = found;
+    return paint(look);
+  }
+
+  window.Silly = { prepare, load, pickLook, assign, dress, LOOKS };
 })();

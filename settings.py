@@ -13,7 +13,7 @@ captioned "Three years ago today"; they come round again when used up, since
 nobody watches a screensaver like a film. `birthdays` {name: {month, day,
 week}} and `rules` [rules.rule_to_dict] are stage three; the pre-built rules
 are seeded when there is no rules key at all, and a deleted one stays deleted.
-A pre-built rule added later (April Fools, 28 Nov 2026) is added to every profile
+A pre-built rule added later (April Fools and Halloween Faces, 28 Nov 2026) is added to every profile
 once; `seeded` lists the pre-built rules a file has been given.
 
 Profiles (Ben, 27 Nov 2026): saved, named sets of the show's settings, so "Nana
@@ -70,11 +70,14 @@ def clean(raw):
     if not isinstance(seeded, list):  # a file from before `seeded` was given the first four; a new one has them all
         seeded = list(FIRST_SEEDED) if ("rules" in raw or "profiles" in raw) else [r.name for r in rules_mod.DEFAULT_RULES]
     seeded = [str(n) for n in seeded]
-    for r in rules_mod.DEFAULT_RULES:
+    for k, r in enumerate(rules_mod.DEFAULT_RULES):
         if r.name not in seeded:
+            later = {d.name.lower() for d in rules_mod.DEFAULT_RULES[k + 1:]}
             for p in profiles.values():
                 if not any(d["name"].lower() == r.name.lower() for d in p["rules"]):
-                    p["rules"].append(rules_mod.rule_to_dict(r))
+                    # in front of the pre-built rule it comes before, since the first rule that applies wins
+                    at = next((i for i, d in enumerate(p["rules"]) if d["name"].lower() in later), len(p["rules"]))
+                    p["rules"].insert(at, rules_mod.rule_to_dict(r))
             seeded.append(r.name)
     return {**{k: shared[k] for k in SHARED}, "profiles": profiles, "everyday": everyday, "seeded": seeded}
 

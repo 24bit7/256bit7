@@ -122,6 +122,12 @@ class RuleDef:
             last = safe_date(year + 1, *self.end)
         return first, last
 
+    def halloween(self):
+        """Silly Faces on a rule whose days take in 31 October: Zombie and Demon, and only then
+        (Ben, 28 Nov 2026). It goes by the rule's days rather than today's, so the rule asked for by
+        voice in March still gets them."""
+        return bool(self.silly) and self.kind == "dates" and self.applies(date(2001, 10, 31))
+
     def applies(self, now):
         today = self.day_of(now)
         if today is None:
@@ -148,6 +154,9 @@ class RuleDef:
 
 DEFAULT_RULES = (
     RuleDef("Christmas", "dates", (12, 20), (12, 27), True, "anyone", ("tree",), True),
+    # any photo with a face in, on the day, as a zombie or a demon (Ben, 28 Nov 2026). Above Halloween,
+    # since the first rule that applies wins and Halloween's days take in the 31st.
+    RuleDef("Halloween Faces", "dates", (10, 31), (10, 31), False, "anyone", (), False, None, True),
     RuleDef("Halloween", "dates", (10, 29), (11, 1), True, "anyone", (), True),
     RuleDef("Guy Fawkes Night", "dates", (11, 5), (11, 5), True, "anyone", ("fireworks",), True),
     RuleDef("Easter weekend", "easter", (1, 1), (1, 1), True, "everything", (), True),
@@ -227,6 +236,7 @@ class Plan:
     mixed: bool = False
     names: tuple = ()
     silly: bool = False  # the rule has Silly Faces ticked: every face in every photo gets a look
+    halloween: bool = False  # and its days take in 31 October, so the looks are Zombie and Demon
 
 
 def plan_for(now, birthdays, rules, show=None):
@@ -240,7 +250,7 @@ def plan_for(now, birthdays, rules, show=None):
     for r in rules:
         if r.applies(now):
             return Plan(r.name + (f" until {r.hours[1]}" if r.hours and isinstance(now, datetime) else ""),
-                        Matcher(show, rule=r), r.mixed, silly=r.silly)
+                        Matcher(show, rule=r), r.mixed, silly=r.silly, halloween=r.halloween())
     return None
 
 

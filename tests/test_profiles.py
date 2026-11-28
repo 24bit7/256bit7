@@ -20,7 +20,7 @@ def test_a_file_from_before_profiles_becomes_one_called_home(tmp_path):
     assert list(s["profiles"]) == ["Home"] and s["everyday"] == "Home"
     home = s["profiles"]["Home"]
     assert home["effects"] == ["prints"] and home["hold"] == 20 and home["show"] == "people"
-    assert [r["name"] for r in home["rules"]] == ["April Fools"]  # all four deleted; April Fools came later, so it's added once
+    assert [r["name"] for r in home["rules"]] == ["Halloween Faces", "April Fools"]  # all four deleted; the two that came later are added once
     assert s["sources"] == {"A1": "Jo"} and s["birthdays"] == {"Evie": {"month": 3, "day": 14, "week": False}} and s["text_size"] == 0.9
     assert not {"sources", "birthdays", "text_size"} & set(home)  # the shared parts live once, at the top
     assert "effects" not in s  # and the profile's own parts don't
@@ -37,7 +37,7 @@ def test_profiles_are_cleaned_and_the_everyday_one_always_exists():
     assert s["profiles"]["Nana Special"]["effects"] == ["fade"] and s["profiles"]["Party"]["show"] == "everything"
     assert s["everyday"] == "Nana Special"  # the named everyday one is gone, so the first
     assert clean({"profiles": {"A": {}, "B": {}}, "everyday": " B "})["everyday"] == "B"
-    assert len(clean({"profiles": {}})["profiles"]["Home"]["rules"]) == 5  # nothing usable: a fresh Home, rules seeded
+    assert len(clean({"profiles": {}})["profiles"]["Home"]["rules"]) == 6  # nothing usable: a fresh Home, rules seeded
 
 
 def test_flat_gives_the_named_profile_or_the_everyday_one():
