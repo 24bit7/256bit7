@@ -400,13 +400,14 @@ def make_server(key, handle, port=PORT, app=None):
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
-def app_handler(box, pc_key, shows=None):
+def app_handler(box, pc_key, shows=None, people=None):
     """The jukebox's calls. A refusal comes back as its HTTP code and {"error": what to show}; the
     phone's calls that work give back the phone's state, so the app redraws from one reply.
 
       POST /app/join   {"code", "name"}  no key yet: the reply has {"phone": key to keep, "state"}
       GET  /app/state
-      POST /app/ask    {"look"}          POST /app/cancel {"id"}
+      POST /app/ask    {"look"} or {"person"} (Pick On: someone from the state's "people")
+      POST /app/cancel {"id"}
                        with no show on, ask starts one as "open photo box" does: "started": true
       admin phones:    POST /app/stop, /app/order {"ids"}, /app/lasts {"seconds"},
                        /app/rest {"for": quarter|half|hour|tomorrow|off}, /app/phone {"id", "on"}
@@ -414,6 +415,25 @@ def app_handler(box, pc_key, shows=None):
                        POST /pc/phone {"id", "on"} (Turn Off, Turn On)
     """
     import jukebox
+
+    def pickable():
+        try:
+            return people() if people else []
+        except Exception:
+            return []  # the index is being refreshed, say: the looks still work
+
+    def state(pid):
+        out = box.state(pid)
+        out["people"] = pickable()  # Pick On: who the app can choose (photos.Library.pick_on)
+        return out
+
+    def ask(pid, body):
+        if body.get("person"):
+            name = next((n for n in pickable() if n.lower() == str(body["person"]).strip().lower()), None)
+            if name is None:
+                raise jukebox.Refused(400, "The photo box doesn't have enough photos of them on their own.")
+            return box.ask(pid, person=name)
+        return box.ask(pid, body.get("look"))
 
     def handle(method, path, headers, body):
         try:
@@ -431,11 +451,11 @@ def app_handler(box, pc_key, shows=None):
                 return 404, {"error": "not found"}
             if (method, path) == ("POST", "/app/join"):
                 key, pid = box.join(str(body.get("code") or ""), body.get("name"))
-                return 200, {"phone": key, "state": box.state(pid)}
+                return 200, {"phone": key, "state": state(pid)}
             pid = box.phone(headers.get("X-256bit7-Phone", ""))
             calls = {
                 ("GET", "/app/state"): lambda: None,
-                ("POST", "/app/ask"): lambda: box.ask(pid, body.get("look")),
+                ("POST", "/app/ask"): lambda: ask(pid, body),
                 ("POST", "/app/cancel"): lambda: box.cancel(pid, body.get("id")),
                 ("POST", "/app/stop"): lambda: box.stop(pid),
                 ("POST", "/app/order"): lambda: box.order(pid, list(body.get("ids") or [])),
@@ -446,7 +466,7 @@ def app_handler(box, pc_key, shows=None):
             if (method, path) not in calls:
                 return 404, {"error": "not found"}
             calls[(method, path)]()
-            out = {"state": box.state(pid)}
+            out = {"state": state(pid)}
             if path == "/app/ask" and shows is not None:
                 out["started"] = shows.start_if_none(open_args()) is not None
             return 200, out
@@ -492,11 +512,21 @@ def handler(shows, log, settings_path=None, db=None, photos_dir=None, last_path=
     return handle
 
 
+def pick_on(db=None, photos_dir=None):
+    """Who the kids' app can pick on, from the index as it is now."""
+    from photos import Library
+    lib = Library(db or paths.DB, photos_dir or paths.PHOTOS)
+    try:
+        return lib.pick_on()
+    finally:
+        lib.close()
+
+
 def run(log=print, port=PORT):
     import jukebox
     key = ensure_key()
     shows = Shows()
-    app = app_handler(jukebox.Jukebox(paths.JUKEBOX), ensure_key(paths.PC_KEY), shows)
+    app = app_handler(jukebox.Jukebox(paths.JUKEBOX), ensure_key(paths.PC_KEY), shows, pick_on)
     try:
         server = make_server(key, handler(shows, log), port, app)
     except OSError as e:

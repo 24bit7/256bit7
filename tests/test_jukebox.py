@@ -365,3 +365,51 @@ def test_a_request_with_no_show_on_starts_one_and_only_one(tmp_path, box):
     now.write_text(json.dumps({"pid": 111, "what": "Home", "photo": None}))  # Windows' own show
     _, got = app("POST", "/app/ask", {"X-256bit7-Phone": key["Evie"]}, {"look": "Moustache"})
     assert got["started"] is False and len(started) == 1
+
+
+# ---- Pick On (Ben, 29 Nov 2026): a kid picks a person, and the show runs their photos alone
+
+def test_the_app_lists_who_it_can_pick_on_and_asks_for_one(box):
+    app = listen.app_handler(box, "pc-key", people=lambda: ["Evie", "Max"])
+    key, pid = box.join(box.new_code()["code"], "Tori")
+    code, got = app("GET", "/app/state", {"X-256bit7-Phone": key}, {})
+    assert code == 200 and got["state"]["people"] == ["Evie", "Max"]
+    code, got = app("POST", "/app/ask", {"X-256bit7-Phone": key}, {"person": "evie"})
+    assert code == 200 and got["state"]["now"]["person"] == "Evie" and got["state"]["now"]["look"] is None
+    code, got = app("POST", "/app/ask", {"X-256bit7-Phone": key}, {"person": "Julie"})
+    assert code == 400 and "on their own" in got["error"], "not enough photos of Julie alone"
+    code, got = app("POST", "/app/ask", {"X-256bit7-Phone": key}, {"look": "Dog"})
+    assert code == 200 and got["state"]["queue"][0]["look"] == "Dog" and got["state"]["queue"][0]["person"] is None
+    assert jukebox.current(box.path, box.tick.t)["person"] == "Evie"
+
+
+def test_with_the_index_unreadable_the_looks_still_work(box):
+    def broken():
+        raise OSError("refreshing")
+    app = listen.app_handler(box, "pc-key", people=broken)
+    key, _ = box.join(box.new_code()["code"], "Tori")
+    code, got = app("POST", "/app/ask", {"X-256bit7-Phone": key}, {"look": "Dog"})
+    assert code == 200 and got["state"]["people"] == []
+
+
+def test_while_someone_is_picked_on_the_show_runs_their_photos_alone_each_with_a_look(tmp_path):
+    import show
+    from fakes import FakeAmazon, node
+    from photos import Library
+    nodes = [node(1, people=["Evie"]), node(2, people=["Evie"]), node(3, people=["Evie", "Max"]),
+             node(4, people=["Evie"], unnamed=("cl_x",)), node(5), node(6, people=["Max"])]
+    lib = Library(tmp_path / "db", tmp_path / "photos", now=lambda: datetime(2026, 11, 29, 10, 0))
+    am = FakeAmazon(nodes)
+    lib.refresh(am)
+    feeder = show.Feeder(lib, lambda: am)
+    asked = {"person": "Evie"}
+    feeder.look_now = lambda: asked
+    items = [feeder.one() for _ in range(8)]
+    assert {i["id"] for i in items} == {"node0001", "node0002"}, "Evie alone: not with Max, not with a stranger"
+    assert all(i["silly"] is True and "look" not in i for i in items), "silly.js gives each a different look"
+    asked = None
+    items = [feeder.one() for _ in range(12)]
+    assert not any("silly" in i or "asked" in i for i in items) and "node0005" in {i["id"] for i in items}
+    assert show.stamp({"id": "x", "faces": True, "people": ["Max"]}, None, "Evie") == {"id": "x", "faces": True, "people": ["Max"], "plan_silly": False}, \
+        "a photo picked ahead without Evie in shows as it is"
+    lib.close()

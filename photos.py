@@ -28,6 +28,7 @@ SCENERY = ("sea", "beach", "ocean", "waterfront", "mountain", "hill", "countrysi
 # screen: other families' kids at a party (Ben, 28 Nov 2026). A photo whose only named faces
 # are Skip ones is never shown; with someone else named in it, it stays, without the Skip name.
 SKIP = "skip"
+PICK_ON_MIN = 4  # photos of someone alone before the kids can pick on them (Ben, 29 Nov 2026: "more than 3")
 LABEL_PAUSE = 0.25  # seconds between the group searches of a refresh
 CAP = 100 * MEGABYTE  # about four hundred screen-sized copies: an hour of show if Amazon is down
 SCHEMA = """
@@ -48,7 +49,8 @@ CREATE TABLE IF NOT EXISTS photos (
     bytes INTEGER DEFAULT 0,
     gone INTEGER DEFAULT 0,
     faces INTEGER DEFAULT 0,
-    turn INTEGER DEFAULT 0
+    turn INTEGER DEFAULT 0,
+    others INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS photos_shown ON photos(last_shown);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -69,6 +71,7 @@ class Photo:
     last_shown: str | None = None
     faces: bool = False  # Amazon found a face in it, named or not
     turn: int = 0  # degrees clockwise, for a photo that shows on its side (the R key in the show)
+    others: bool = False  # a face in it that isn't a named person's (an unnamed group, or a Skip one)
 
     @property
     def date(self):
@@ -120,6 +123,11 @@ def is_skip(name):
 def skipped(people):
     """True when every name in the photo is a Skip one (and there is at least one)."""
     return bool(people) and all(is_skip(n) for n in people)
+
+
+def solo(photo, name):
+    """The photo is of that one named person and nobody else: no unnamed face, no Skip face."""
+    return photo.faces and not photo.others and [p.lower() for p in photo.people] == [str(name).lower()]
 
 
 def in_span(d, span):
@@ -210,7 +218,7 @@ class Library:
     def _migrate(self):
         """Columns added since an index was first made."""
         have = {r[1] for r in self.db.execute("PRAGMA table_info(photos)")}
-        for column in ("faces", "turn"):
+        for column in ("faces", "turn", "others"):
             if column not in have:
                 self._begin()
                 self.db.execute(f"ALTER TABLE photos ADD COLUMN {column} INTEGER DEFAULT 0")
@@ -279,7 +287,7 @@ class Library:
         replaced in one go, so a name taken off in Amazon goes too."""
         groups = amazon.groups()
         found = {"tags": {}, "people": {}}
-        faces = set()
+        faces, unnamed = set(), set()
         jobs = [("things", x["match"], x["match"], "tags") for x in groups.get("things", []) if isinstance(x, dict)]
         jobs += [("people", x["match"], x.get("searchData", {}).get("clusterName") or x["match"], "people")
                  for x in groups.get("people", []) if isinstance(x, dict)]
@@ -291,7 +299,11 @@ class Library:
             if i > 1:
                 time.sleep(LABEL_PAUSE)  # a hundred searches back to back earned a 429 once
             for n in amazon.walk(f"type:(PHOTOS) AND {field}:({match})", context="all"):
-                faces.add(n["id"]) if column == "faces" else found[column].setdefault(n["id"], set()).add(label)
+                if column == "faces":
+                    faces.add(n["id"])
+                    unnamed.add(n["id"])
+                else:
+                    found[column].setdefault(n["id"], set()).add(label)
         faces |= set(found["people"])
         done = 0
         for pid, (own_people, own_tags) in inline.items():
@@ -300,8 +312,9 @@ class Library:
                 self._begin()
             tags = sorted(set(own_tags) | found["tags"].get(pid, set()))
             people = sorted(set(own_people) | found["people"].get(pid, set()))
-            self.db.execute("UPDATE photos SET tags=?, people=?, faces=? WHERE id=?",
-                            (json.dumps(tags), json.dumps(people), int(pid in faces or bool(people)), pid))
+            others = pid in unnamed or any(is_skip(n) for n in people)  # for Pick On: is anyone else in it
+            self.db.execute("UPDATE photos SET tags=?, people=?, faces=?, others=? WHERE id=?",
+                            (json.dumps(tags), json.dumps(people), int(pid in faces or bool(people)), int(others), pid))
             done += 1
         self._commit()
 
@@ -378,6 +391,15 @@ class Library:
                     counts[name] = counts.get(name, 0) + 1
         return sorted(counts.items(), key=lambda kv: -kv[1])
 
+    def pick_on(self, least=PICK_ON_MIN):
+        """Who the kids' app can pick on: everyone named with at least `least` photos of them alone,
+        by name. Fewer than that and the show would go round the same few photos."""
+        counts = {}
+        for p in self.all():
+            if len(p.people) == 1 and solo(p, p.people[0]):
+                counts[p.people[0]] = counts.get(p.people[0], 0) + 1
+        return sorted((n for n, c in counts.items() if c >= least), key=str.lower)
+
     def tags(self):
         counts = {}
         for r in self.db.execute("SELECT tags FROM photos WHERE gone=0"):
@@ -388,7 +410,8 @@ class Library:
     @staticmethod
     def _photo(r):
         return Photo(r["id"], r["owner"], r["name"], r["taken"], r["width"], r["height"],
-                     [n for n in json.loads(r["people"]) if not is_skip(n)], json.loads(r["tags"]), r["place"], r["last_shown"], bool(r["faces"]), int(r["turn"] or 0))
+                     [n for n in json.loads(r["people"]) if not is_skip(n)], json.loads(r["tags"]), r["place"], r["last_shown"], bool(r["faces"]), int(r["turn"] or 0),
+                     bool(r["others"]))
 
     # -- picking ----------------------------------------------------------
 

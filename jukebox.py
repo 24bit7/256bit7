@@ -96,7 +96,7 @@ def current(path, t=None):
     if not now:
         return None
     phone = s["phones"].get(now["phone"]) or {}
-    return {"look": now["look"], "name": phone.get("name", ""), "until": now["until"]}
+    return {"look": now.get("look"), "person": now.get("person"), "name": phone.get("name", ""), "until": now["until"]}
 
 
 def _theirs(s, phone):
@@ -244,11 +244,11 @@ class Jukebox:
         out = {"me": {"name": me["name"], "admin": me["admin"], "on": me["on"]}, "looks": list(LOOKS),
                "lasts": s["lasts"], "now": None, "queue": [], "rest": None}
         if now:
-            out["now"] = {"id": now["id"], "look": now["look"], "name": name(now["phone"]),
+            out["now"] = {"id": now["id"], "look": now.get("look"), "person": now.get("person"), "name": name(now["phone"]),
                           "mine": now["phone"] == pid, "left": max(0, round(now["until"] - t))}
             start = now["until"]
         for q in s["queue"]:
-            out["queue"].append({"id": q["id"], "look": q["look"], "name": name(q["phone"]),
+            out["queue"].append({"id": q["id"], "look": q.get("look"), "person": q.get("person"), "name": name(q["phone"]),
                                  "mine": q["phone"] == pid, "in": max(0, round(start - t))})
             start += s["lasts"]
         if s["rest_until"]:
@@ -260,18 +260,24 @@ class Jukebox:
 
     # ---- asking and cancelling
 
-    def ask(self, pid, look):
-        look = next((x for x in LOOKS if x.lower() == str(look or "").strip().lower()), None)
+    def ask(self, pid, look=None, person=None):
+        """A look, or Pick On a person (Ben, 29 Nov 2026): that person's photos alone, each with a
+        different look. The listener checks the person is one the app may pick (photos.Library.pick_on)."""
+        person = " ".join(str(person or "").split())[:LONGEST_NAME * 2] or None
+        if person is None:
+            look = next((x for x in LOOKS if x.lower() == str(look or "").strip().lower()), None)
 
         def go(s, t):
             me = self._me(s, pid)
-            if look is None:
+            if look is None and person is None:
                 raise Refused(400, "The photo box doesn't know that look.")
             if s["rest_until"] and not me["admin"]:
                 raise Refused(403, f"The photo box is having a rest. {rest_text(s['rest_until'], t)}.")
             if len(_theirs(s, pid)) >= MOST_WAITING:
                 raise Refused(429, "You've got three waiting already. Wait for one to go on.")
-            item = {"id": s["next"], "phone": pid, "look": look, "asked": t}
+            item = {"id": s["next"], "phone": pid, "look": None if person else look, "asked": t}
+            if person:
+                item["person"] = person
             me["asked"] = t  # for Settings' Phones card: "asked four minutes ago"
             s["next"] += 1
             _insert(s, item)

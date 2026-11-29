@@ -20,6 +20,7 @@ from pathlib import Path
 import rules as rules_mod
 import settings as settings_mod
 from amazon import AmazonError
+import photos as photos_mod
 from photos import Library, Rule
 
 import paths
@@ -52,6 +53,16 @@ def refresh_due(lib, now=None):
     return last is None or (now or datetime.now()) - last >= REFRESH_EVERY
 
 
+class Solo:
+    """Pick On (jukebox.py): photos of that person alone, from the whole library."""
+
+    def __init__(self, name):
+        self.name = name
+
+    def matches(self, photo):
+        return photos_mod.solo(photo, self.name)
+
+
 class Faces:
     """While the kids' jukebox has a look on (jukebox.py): photos with a face in, from what the show
     would pick anyway; for Face Swap, two or more people named in it."""
@@ -65,20 +76,25 @@ class Faces:
         return self.rule is None or self.rule.matches(photo)
 
 
-def stamp(item, look):
+def stamp(item, look, person=None):
     """The jukebox's look put on a photo, or taken off it: None for a photo with no face while a look
     is on. The feeder does it as it picks and Api.next again just before the photo shows, since the
-    photos ready ahead were picked before the request came in."""
-    if not look and "look" not in item:
+    photos ready ahead were picked before the request came in. While a person is picked on, a photo
+    with them in goes silly with whatever look silly.js picks, a different one each photo; one without
+    them, picked ahead or because none of theirs is to hand, shows as it is."""
+    if not look and not person and "asked" not in item:
         return item  # nothing asked for, as most of the time: the photo as it was picked
     item = dict(item)
     item.setdefault("plan_silly", bool(item.get("silly")))  # a Silly Faces rule's, kept for when the look comes off
+    item.pop("look", None)
     if look:
         if not item.get("faces"):
             return None
-        item.update(silly=True, look=look)
+        item.update(silly=True, look=look, asked=True)
+    elif person and item.get("faces") and person.lower() in [p.lower() for p in item.get("people") or []]:
+        item.update(silly=True, asked=True)
     else:
-        item.pop("look", None)
+        item.pop("asked", None)
         if not item["plan_silly"]:
             item.pop("silly", None)
     return item
@@ -189,13 +205,20 @@ class Feeder:
             self.otd_pool = pool
         return self.otd_pool.pop() if self.otd_pool else None
 
-    def asked_look(self):
-        """The look a phone asked for that's on now (jukebox.py), or None."""
+    def _asked(self):
         try:
-            return ((self.look_now() if self.look_now else None) or {}).get("look")
+            return (self.look_now() if self.look_now else None) or {}
         except Exception as e:
             self.log(f"jukebox not read: {e}")
-            return None
+            return {}
+
+    def asked_look(self):
+        """The look a phone asked for that's on now (jukebox.py), or None."""
+        return self._asked().get("look")
+
+    def asked_person(self):
+        """The person a phone is picking on now (jukebox.py), or None."""
+        return self._asked().get("person")
 
     def one(self):
         """The next photo to show, as the page wants it, or None if nothing can be shown yet."""
@@ -204,13 +227,17 @@ class Feeder:
             among = {p.id for p in self.lib.all(self.rule) if self.lib.cached_path(p).exists()}
             if not among:
                 return None
-        look = self.asked_look()
-        special = None if look else self.next_on_this_day()
+        look, person = self.asked_look(), self.asked_person()
+        special = None if look or person else self.next_on_this_day()
         plan = self.todays_plan()
         rule = self.rule
         if plan and (not plan.mixed or (self.served + 1) % rules_mod.MIXED_EVERY == 0):
             rule = plan.matcher
-        if look:  # faces from what the show would pick, then any faces, so the look always has somewhere to go
+        if person:  # their photos alone, then any with them in
+            choices = (self.lib.pick(TRIES, Solo(person), among=among)
+                       or self.lib.pick(TRIES, Faces(Rule(people=(person,))), among=among)
+                       or self.lib.pick(TRIES, rule, among=among))
+        elif look:  # faces from what the show would pick, then any faces, so the look always has somewhere to go
             choices = (self.lib.pick(TRIES, Faces(rule, two=look == "Face Swap"), among=among)
                        or self.lib.pick(TRIES, Faces(), among=among))
         else:
@@ -237,8 +264,8 @@ class Feeder:
                 item["silly"] = True
                 if plan.halloween:  # Zombie and Demon (rules.RuleDef.halloween)
                     item["halloween"] = True
-            if look:
-                item = stamp(item, look)
+            if look or person:
+                item = stamp(item, look, person)
             today = self.lib._now().date()
             if p.date and (p.date.month, p.date.day) == (today.month, today.day) and p.date.year < today.year:
                 # any photo from today's date gets "Three years ago today", not only On This Day's (Ben, 29 Nov 2026)
@@ -373,7 +400,7 @@ class Api:
                 item = self._feeder.ready.get(timeout=max(0.05, end - time.monotonic()))
             except queue.Empty:
                 return {"empty": True, "message": self._feeder.message()}
-            item = stamp(item, self._feeder.asked_look())
+            item = stamp(item, self._feeder.asked_look(), getattr(self._feeder, "asked_person", lambda: None)())
             if item is not None:
                 break  # else a photo with no face, picked before a look was asked for: the next one
         try:

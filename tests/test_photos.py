@@ -378,3 +378,26 @@ def test_a_name_taken_off_in_amazon_goes_at_the_next_full_refresh(lib):
     lib.refresh(FakeAmazon([node(1, inline=False)]))
     p = lib.all()[0]
     assert p.people == [] and p.tags == [] and not p.faces
+
+
+# ---- Pick On (Ben, 29 Nov 2026): who the kids' app can pick on, from their photos alone
+
+def test_a_photo_with_another_face_in_is_not_someones_photo_alone(lib):
+    from photos import solo
+    lib.refresh(FakeAmazon([
+        node(1, people=["Evie"], inline=False),                     # Evie alone
+        node(2, people=["Evie"], unnamed=["Bzq1"], inline=False),   # Evie and a face nobody named
+        node(3, people=["Evie", "skip2"], inline=False),            # Evie and a Skip face
+        node(4, people=["Evie", "Max"], inline=False),              # Evie and Max
+    ]))
+    by_id = {p.id: p for p in lib.all()}
+    assert [pid for pid, p in sorted(by_id.items()) if solo(p, "evie")] == ["node0001"]
+    assert by_id["node0002"].others and by_id["node0003"].others and not by_id["node0004"].others
+
+
+def test_the_app_can_pick_on_people_with_four_photos_alone(lib):
+    lib.refresh(FakeAmazon([node(i, people=["Evie"], inline=False) for i in range(1, 5)]
+                           + [node(i, people=["Max"], inline=False) for i in range(5, 8)]
+                           + [node(i, people=["Max"], unnamed=["Bzq1"], inline=False) for i in range(8, 12)]
+                           + [node(12, people=["Jo", "Max"], inline=False)]))
+    assert lib.pick_on() == ["Evie"], "Max is alone in only three; the rest have someone else in"
