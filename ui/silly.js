@@ -19,12 +19,27 @@
 // its light and texture, with a soft edge that fades at the hairline and leaves the eyes and teeth
 // alone. The hat and horns sit on the head rather than the face, allowing for which way it's
 // turned, and get a shadow and the photo's light so they don't look pasted on.
+//
+// Cut Out (Ben, 29 Nov 2026, from the mock-up on our photos): Mugshot and Wanted, "for farting and
+// other silly crimes". The biggest face looking at the camera is cut out roughly, on purpose, with a
+// wobbly white scissor edge, and pasted into a scene drawn here, which replaces the photo. The scene
+// names the person when the photo has one face and one named person in it. A turned head cut badly in
+// the mock-up, so a photo with no big face looking at the camera gets another look.
 (function () {
   const BASE = new URL('vendor/mediapipe/', document.baseURI).href;
   const STICKERS = { 'Sunglasses': 'sunglasses', 'Moustache': 'moustache', 'Party Hat': 'hat', 'Dog': 'dog', 'Googly Eyes': 'googly' };
   const PAINTS = ['Santa Hat', 'Cat Eyes', 'Zombie', 'Demon'];
   const FUNNY = ['Big Eyes', 'Tiny Mouth', 'Big Head', 'Squash'];
-  const LOOKS = [...Object.keys(STICKERS), ...PAINTS, ...FUNNY, 'Face Swap'];
+  const CUTOUT = ['Mugshot', 'Wanted'];
+  const LOOKS = [...Object.keys(STICKERS), ...PAINTS, ...FUNNY, 'Face Swap', ...CUTOUT];
+  const CRIMES = ['Farting in the car', 'Farting in a lift', 'Blaming the dog for a fart', 'Eating the last biscuit',
+    'Hiding broccoli under the plate', 'Wiping bogeys on the sofa', 'Stealing the duvet', 'Not flushing',
+    'Leaving Lego on the stairs', 'Excessive giggling', 'Tickling without a licence', 'Sweets before tea',
+    'Singing in the bath after bedtime', 'Being far too cute'];
+  const REWARDS = ['Three chocolate buttons', 'One packet of crisps', 'A slightly used sock', 'Two jelly babies', 'A big hug'];
+  const LEVEL = 0.35;  // radians, about twenty degrees: a head tilted further than this isn't cut out
+  const FRONT = 0.2;
+  const NOD = 0.9;  // the nose tip's share of the way from the eyes to the mouth: about seven tenths face on, more looking down  // nose off the middle of the eyes, as a share of eye to eye: more than this is a turned head
   const everyFace = l => !!STICKERS[l] || PAINTS.includes(l);  // looks that suit a face of any size
   const SPOOKY = ['Zombie', 'Demon'];  // a Silly Faces rule that takes in 31 October gets these, and only it does
   const BIG = 0.07;  // eye to eye, as a share of the photo's shorter side, for a face big enough to warp
@@ -33,7 +48,7 @@
   const LIPS = [61,146,91,181,84,17,314,405,321,375,291,409,270,269,267,0,37,39,40,185];
   const MOUTH_IN = [78,95,88,178,87,14,317,402,318,324,308,415,310,311,312,13,82,81,80,191];
   const OVAL = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
-  let tracker = null, lastLook = null;
+  let tracker = null, lastLook = null, lastCrime = null, lastReward = null;
   let cv = null, ctx = null, faces = [];
 
   // ---------- the tracker, loaded once, from files beside the page ----------
@@ -429,32 +444,162 @@
     layers.forEach(l => ctx.drawImage(l, 0, 0));
   }
 
+  // ---------- Cut Out: a head cut out and pasted into a Mugshot or a Wanted poster ----------
+  // Looking at the camera: not turned, tilted over or looking down, each measured along the face's own eye
+  // line (29 Nov 2026, on our photos: a head lying on its side, and one looking down, were cut with their hair
+  // going sideways). Looking down shows as the nose tip dropping towards the mouth; looking up cut fine.
+  const across = (F, p) => (-(p.x - F.eyes.x) * Math.sin(F.a) + (p.y - F.eyes.y) * Math.cos(F.a));
+  const facing = F => Math.abs((F.nose.x - F.eyes.x) * Math.cos(F.a) + (F.nose.y - F.eyes.y) * Math.sin(F.a)) / F.d < FRONT &&
+    Math.abs(F.a) < LEVEL && across(F, F.nose) < NOD * across(F, F.mouth);
+  const another = (list, last) => { const can = list.filter(x => x !== last); return can[Math.floor(Math.random() * can.length)]; };
+  function cutHead(f, height) {
+    const pts = OVAL.map(i => P(f, i));
+    const c = pts.reduce((s, p) => ({ x: s.x + p.x / pts.length, y: s.y + p.y / pts.length }), { x: 0, y: 0 });
+    const outline = pts.map((p, i) => {  // pushed out, and up to take in the hair, with a wobbly scissor line
+      const wob = 1 + 0.035 * Math.sin(i * 2.7), up = p.y < c.y ? (c.y - p.y) * 0.55 : 0;
+      return { x: c.x + (p.x - c.x) * 1.22 * wob, y: c.y + (p.y - c.y) * 1.12 * wob - up };
+    });
+    const xs = outline.map(p => p.x), ys = outline.map(p => p.y);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const k = height / (y1 - y0), pad = 14, head = document.createElement('canvas');
+    head.width = Math.ceil((x1 - x0) * k + pad * 2); head.height = Math.ceil(height + pad * 2);
+    const g = head.getContext('2d');
+    const path = () => { g.beginPath(); outline.forEach((p, i) => { const X = (p.x - x0) * k + pad, Y = (p.y - y0) * k + pad; i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.closePath(); };
+    path(); g.lineWidth = 16; g.strokeStyle = '#fbfbf7'; g.lineJoin = 'round'; g.stroke();
+    g.save(); path(); g.clip();
+    g.drawImage(cv, x0 - pad / k, y0 - pad / k, head.width / k, head.height / k, 0, 0, head.width, head.height);
+    g.restore();
+    const cheek = P(f, 50);
+    const px = ctx.getImageData(Math.min(cv.width - 1, Math.max(0, Math.round(cheek.x))), Math.min(cv.height - 1, Math.max(0, Math.round(cheek.y))), 1, 1).data;
+    return { cv: head, skin: `rgb(${px[0]},${px[1]},${px[2]})` };
+  }
+  function fit(g, text, font, size, w) {  // the biggest size up to `size` that fits the width
+    for (; size > 12; size -= 2) { g.font = font.replace('#', size + 'px'); if (g.measureText(text).width <= w) return; }
+  }
+  function wrap(g, text, x, y, w, lh) {
+    const words = text.split(' '), lines = []; let line = '';
+    for (const wd of words) { const t = line ? line + ' ' + wd : wd; if (g.measureText(t).width > w && line) { lines.push(line); line = wd; } else line = t; }
+    lines.push(line); lines.forEach((l, i) => g.fillText(l, x, y + i * lh)); return lines.length;
+  }
+  function day(iso) {
+    if (!iso) return 'DATE UNKNOWN';
+    const d = new Date(String(iso).slice(0, 10) + 'T12:00:00');
+    return isNaN(d) ? 'DATE UNKNOWN' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).toUpperCase();
+  }
+  function mugshot(g, head, name, taken, crime) {
+    const W = 1600, H = 900;
+    g.fillStyle = '#b9c0c9'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#59616c'; g.fillStyle = '#3d444d'; g.font = 'bold 26px Arial'; g.textAlign = 'left';
+    for (let i = 0; i <= 30; i++) {  // the height chart: a line every inch, a number every foot
+      const y = 820 - i * 26, big = i % 12 === 0;
+      g.lineWidth = big ? 4 : i % 6 === 0 ? 2.5 : 1.2;
+      g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+      if (big) { const ft = `${3 + i / 12}'`; g.fillText(ft, 24, y - 8); g.fillText(ft, W - 70, y - 8); }
+    }
+    const flash = g.createRadialGradient(W / 2, 330, 80, W / 2, 380, 900);
+    flash.addColorStop(0, 'rgba(255,255,255,0.35)'); flash.addColorStop(1, 'rgba(0,0,0,0.35)');
+    g.fillStyle = flash; g.fillRect(0, 0, W, H);
+    const hx = W / 2, hw = head.cv.width, hh = head.cv.height, top = 90;
+    g.fillStyle = head.skin; g.fillRect(hx - hw * 0.17, top + hh * 0.8, hw * 0.34, 170);  // the neck
+    g.fillStyle = '#e8731f'; g.beginPath();  // an orange jumpsuit
+    g.moveTo(hx - 330, H); g.quadraticCurveTo(hx - 320, top + hh + 40, hx - hw * 0.2, top + hh + 30);
+    g.lineTo(hx, top + hh + 90); g.lineTo(hx + hw * 0.2, top + hh + 30);
+    g.quadraticCurveTo(hx + 320, top + hh + 40, hx + 330, H); g.closePath(); g.fill();
+    g.strokeStyle = '#b9541a'; g.lineWidth = 6; g.beginPath();
+    g.moveTo(hx - hw * 0.2, top + hh + 30); g.lineTo(hx, top + hh + 90); g.lineTo(hx + hw * 0.2, top + hh + 30); g.stroke();
+    g.save(); g.shadowColor = 'rgba(0,0,0,0.45)'; g.shadowBlur = 18; g.shadowOffsetX = 6; g.shadowOffsetY = 8;
+    g.drawImage(head.cv, hx - hw / 2, top); g.restore();
+    const bw = 560, bh = 200, bx = hx - bw / 2, by = H - bh - 22;  // the board
+    g.fillStyle = '#16181b'; g.fillRect(bx, by, bw, bh);
+    g.strokeStyle = '#d9d9d9'; g.lineWidth = 3; g.strokeRect(bx + 8, by + 8, bw - 16, bh - 16);
+    g.fillStyle = '#f2f2f2'; g.textAlign = 'center';
+    g.font = 'bold 26px Arial'; g.fillText('SILLY CRIMES UNIT', hx, by + 44);
+    fit(g, name, 'bold # Arial', 44, bw - 60); g.fillText(name, hx, by + 96);
+    g.font = 'bold 24px Arial';
+    g.fillText(`No. ${String(Math.floor(1000 + Math.random() * 90000)).padStart(5, '0')}     ${day(taken)}`, hx, by + 134);
+    g.fillStyle = '#ffcf5a'; const charge = ('Charge: ' + crime).toUpperCase();
+    fit(g, charge, 'bold # Arial', 24, bw - 40); g.fillText(charge, hx, by + 172);
+  }
+  function wanted(g, head, name, crime, reward) {
+    const W = 1600, H = 900;
+    for (let i = 0; i < 8; i++) {  // wooden planks
+      g.fillStyle = i % 2 ? '#5b3a22' : '#644027'; g.fillRect(0, i * 113, W, 113);
+      g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, i * 113 + 110, W, 3);
+    }
+    const pw = 600, ph = 840, px = (W - pw) / 2, py = 30, ink = '#3b2714';
+    g.save(); g.translate(W / 2, H / 2); g.rotate(-0.015); g.translate(-W / 2, -H / 2);
+    g.save(); g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 30; g.shadowOffsetY = 12;
+    g.fillStyle = '#e9d6a7'; g.fillRect(px, py, pw, ph); g.restore();
+    const age = g.createRadialGradient(W / 2, H / 2, 200, W / 2, H / 2, 560);
+    age.addColorStop(0, 'rgba(120,80,30,0)'); age.addColorStop(1, 'rgba(120,80,30,0.45)');
+    g.fillStyle = age; g.fillRect(px, py, pw, ph);
+    g.fillStyle = ink; g.textAlign = 'center';
+    g.font = 'bold 118px Georgia'; g.fillText('WANTED', W / 2, py + 130);
+    g.fillRect(px + 50, py + 152, pw - 100, 4);
+    g.font = 'bold 30px Georgia'; g.fillText('FOR', W / 2, py + 196);
+    g.font = 'bold 40px Georgia'; const lines = wrap(g, crime.toUpperCase(), W / 2, py + 244, pw - 90, 44);
+    const fw = 330, fh = 300, fx = W / 2 - fw / 2, fy = py + 244 + lines * 44 - 10;
+    g.fillStyle = '#d8c08a'; g.fillRect(fx, fy, fw, fh);
+    const sc = Math.min((fw - 20) / head.cv.width, (fh - 10) / head.cv.height);  // the head fills its frame
+    g.save(); g.beginPath(); g.rect(fx, fy, fw, fh); g.clip();
+    g.filter = 'sepia(1) contrast(1.15) brightness(0.95)';
+    g.drawImage(head.cv, W / 2 - head.cv.width * sc / 2, fy + fh - head.cv.height * sc, head.cv.width * sc, head.cv.height * sc);
+    g.restore();
+    g.strokeStyle = ink; g.lineWidth = 5; g.strokeRect(fx, fy, fw, fh);
+    g.fillStyle = ink;
+    fit(g, name, 'bold # Georgia', 44, pw - 80); g.fillText(name, W / 2, fy + fh + 58);
+    g.font = 'bold 30px Georgia'; g.fillText('REWARD', W / 2, fy + fh + 104);
+    g.font = 'italic 30px Georgia'; g.fillText(reward, W / 2, fy + fh + 144);
+    g.restore();
+  }
+  // The scene replaces the photo: 1920 by 1080, drawn at 1600 by 900 and scaled.
+  function cutOut(look, F, photo) {
+    const face = F.filter(x => isBig(x) && facing(x)).sort((a, b) => b.d - a.d)[0];
+    const people = (photo && photo.people) || [];
+    const name = (F.length === 1 && people.length === 1 ? people[0] : 'Name unknown').toUpperCase();
+    const head = cutHead(faces[face.i], look === 'Mugshot' ? 520 : 420);
+    const scene = document.createElement('canvas'); scene.width = 1920; scene.height = 1080;
+    const g = scene.getContext('2d'); g.scale(1.2, 1.2);
+    lastCrime = another(CRIMES, lastCrime);
+    if (look === 'Mugshot') mugshot(g, head, name, photo && photo.taken, lastCrime);
+    else wanted(g, head, name, lastCrime, lastReward = another(REWARDS, lastReward));
+    cv = scene; ctx = scene.getContext('2d', { willReadFrequently: true });
+    return `${look} for ${lastCrime.toLowerCase()}, of ${name === 'NAME UNKNOWN' ? 'the biggest face' : name}` +
+      (F.length > 1 ? `, ${F.length - 1} other face${F.length === 2 ? '' : 's'} left out` : '');
+  }
+
   // ---------- one look per photo ----------
-  // big: how many faces are big enough for a funny face; halloween: the rule takes in 31 October
-  function pickLook(big, rnd = Math.random, halloween = false) {
-    const can = LOOKS.filter(l => l !== lastLook && SPOOKY.includes(l) === halloween &&
-      (everyFace(l) || (FUNNY.includes(l) && big > 0) || (l === 'Face Swap' && big > 1)));
+  // big: how many faces are big enough for a funny face; halloween: the rule takes in 31 October;
+  // front: how many of the big ones look at the camera, for a Cut Out
+  const fits = (l, big, front) => everyFace(l) || (FUNNY.includes(l) && big > 0) || (l === 'Face Swap' && big > 1) ||
+    (CUTOUT.includes(l) && front > 0);
+  function pickLook(big, rnd = Math.random, halloween = false, front = 0) {
+    const can = LOOKS.filter(l => l !== lastLook && SPOOKY.includes(l) === halloween && fits(l, big, front));
     lastLook = can[Math.floor(rnd() * can.length)];
     return lastLook;
   }
   // The look a phone asked for (jukebox.py), if these faces can take it; else one picked as usual,
-  // and a note saying so (a funny face needs a big face, Face Swap two).
-  function chooseLook(asked, big, halloween = false) {
-    if (asked && LOOKS.includes(asked) &&
-        (everyFace(asked) || (FUNNY.includes(asked) && big > 0) || (asked === 'Face Swap' && big > 1))) {
+  // and a note saying so (a funny face needs a big face, Face Swap two, a Cut Out one looking at the camera).
+  function chooseLook(asked, big, halloween = false, front = 0) {
+    if (asked && LOOKS.includes(asked) && fits(asked, big, front)) {
       lastLook = asked;
       return [asked, ''];
     }
-    const look = pickLook(big, Math.random, halloween);
-    return [look, asked ? `asked for ${asked}, but no face here is big enough, so ${look}: ` : ''];
+    const look = pickLook(big, Math.random, halloween, front);
+    const why = CUTOUT.includes(asked) && big > 0 ? 'no big face here looks at the camera' : 'no face here is big enough';
+    return [look, asked ? `asked for ${asked}, but ${why}, so ${look}: ` : ''];
   }
   // What each face gets for a look: the look itself, or null (a small face in a funny-face photo is left as it is).
   function assign(look, bigs) {
     return bigs.map(b => (everyFace(look) || look === 'Face Swap' || b) ? look : null);
   }
   function isBig(F) { return F.d >= BIG * Math.min(cv.width, cv.height); }
-  function paint(look) {
+  function paint(look, photo) {
     const F = faces.map((f, i) => Object.assign(frame(f), { i }));
+    if (CUTOUT.includes(look)) {
+      if (F.some(x => isBig(x) && facing(x))) return cutOut(look, F, photo);
+      look = pickLook(F.filter(isBig).length);  // nobody to cut out after all
+    }
     const gets = assign(look, F.map(isBig)), on = F.filter((x, k) => gets[k]);
     if (look === 'Face Swap') swapFaces();
     else if (WARPS[look]) warp(on.flatMap(WARPS[look]));
@@ -484,18 +629,20 @@
       const lm = await load();
       faces = detect(lm);
       if (faces.length) {
-        const [look, why] = chooseLook(p.look, faces.filter(f => isBig(frame(f))).length, !!p.halloween);
-        notes.push('silly: ' + why + paint(look));
+        const bigs = faces.map(frame).filter(isBig);
+        const [look, why] = chooseLook(p.look, bigs.length, !!p.halloween, bigs.filter(facing).length);
+        notes.push('silly: ' + why + paint(look, p));
       } else notes.push('silly: no face found');
     }
     return { src: cv.toDataURL('image/jpeg', 0.92), note: notes.join(', '), width: cv.width, height: cv.height, faces: p.silly ? faces.length : null };
   }
 
   // A look painted on faces already found, on a canvas of your own (the tests use it with a drawn face).
-  function dress(canvas, found, look) {
+  // A Cut Out replaces the canvas with its scene: canvas() gives what was drawn last.
+  function dress(canvas, found, look, photo) {
     cv = canvas; ctx = canvas.getContext('2d', { willReadFrequently: true }); faces = found;
-    return paint(look);
+    return paint(look, photo);
   }
 
-  window.Silly = { prepare, load, pickLook, chooseLook, assign, dress, LOOKS };
+  window.Silly = { prepare, load, pickLook, chooseLook, assign, dress, LOOKS, CRIMES, REWARDS, canvas: () => cv };
 })();

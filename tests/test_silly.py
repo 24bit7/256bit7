@@ -210,7 +210,7 @@ def test_one_look_per_photo_never_the_same_twice_running(tmp_path):
         spooky = p.eval("Array.from({length: 40}, () => Silly.pickLook(3, Math.random, true))")
     stickers = {"Sunglasses", "Moustache", "Party Hat", "Dog", "Googly Eyes", "Santa Hat", "Cat Eyes"}
     assert looks == ["Sunglasses", "Moustache", "Party Hat", "Dog", "Googly Eyes", "Santa Hat", "Cat Eyes", "Zombie", "Demon",
-                     "Big Eyes", "Tiny Mouth", "Big Head", "Squash", "Face Swap"]
+                     "Big Eyes", "Tiny Mouth", "Big Head", "Squash", "Face Swap", "Mugshot", "Wanted"]
     assert set(small) == stickers, "no face big enough: a sticker or a painted face"
     assert set(one) == stickers | {"Big Eyes", "Tiny Mouth", "Big Head", "Squash"}, "one big face: no Face Swap"
     assert "Face Swap" in many and not {"Zombie", "Demon"} & set(many), "Zombie and Demon only at Halloween"
@@ -348,3 +348,95 @@ def test_r_turns_the_photo_on_screen_and_any_other_key_still_ends_the_show(tmp_p
         assert p.eval("calls.log.some(m => m === 'turned 90 degrees')")
         p.eval("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'x'}))")
         p.wait_for("calls.quit === 1", 5)
+
+
+# ---- Cut Out (Ben, 29 Nov 2026): Mugshot and Wanted, for farting and other silly crimes
+
+@needs_edge
+def test_a_cut_out_needs_a_big_face_looking_at_the_camera(tmp_path):
+    """A turned head cut badly in the mock-up, so Mugshot and Wanted only come up with a face to the front."""
+    got = dressed(tmp_path, """({
+      none: Array.from({length: 300}, () => Silly.pickLook(1)),
+      front: Array.from({length: 300}, () => Silly.pickLook(1, Math.random, false, 1)),
+      spooky: Array.from({length: 40}, () => Silly.pickLook(1, Math.random, true, 1)),
+      asked: Silly.chooseLook('Mugshot', 1, false, 1),
+      turned: Silly.chooseLook('Wanted', 1, false, 0),
+      small: Silly.chooseLook('Wanted', 0, false, 0) })""")
+    assert not {"Mugshot", "Wanted"} & set(got["none"]), "no face to the front: no Cut Out"
+    assert {"Mugshot", "Wanted"} <= set(got["front"])
+    assert set(got["spooky"]) == {"Zombie", "Demon"}, "Halloween keeps to its two"
+    assert got["asked"] == ["Mugshot", ""]
+    assert got["turned"][0] != "Wanted" and got["turned"][1].startswith("asked for Wanted, but no big face here looks at the camera")
+    assert got["small"][1].startswith("asked for Wanted, but no face here is big enough")
+
+
+MUG = """(look, faces, photo) => {
+  const c = grey(), note = Silly.dress(c, faces, look, photo), s = Silly.canvas(), g = s.getContext('2d');
+  const px = (x, y) => Array.from(g.getImageData(Math.round(x * 1.2), Math.round(y * 1.2), 1, 1).data.slice(0, 3));
+  return { note, w: s.width, h: s.height, replaced: s !== c, px: { board: px(540, 700), suit: px(500, 890), wall: px(200, 120),
+           poster: px(560, 80), planks: px(100, 400), head: px(800, 330) } };
+}"""
+
+
+@needs_edge
+def test_a_mugshot_replaces_the_photo_with_the_head_on_a_height_chart(tmp_path):
+    got = dressed(tmp_path, f"""(() => {{ const run = {MUG};
+      return {{ one: run('Mugshot', [face()], {{people: ['Evie'], taken: '2022-05-07T10:00:00.000Z'}}),
+               two: run('Mugshot', [face(), face(0.06)], {{people: ['Evie'], taken: null}}) }}; }})()""")
+    one, two = got["one"], got["two"]
+    assert one["replaced"] and (one["w"], one["h"]) == (1920, 1080), "a scene for the TV, not the photo"
+    assert one["note"].startswith("Mugshot for ") and one["note"].endswith(", of EVIE")
+    assert one["note"][len("Mugshot for "):-len(", of EVIE")].capitalize() in dressed_crimes(tmp_path)
+    assert all(v < 40 for v in one["px"]["board"]), f"the black board: {one['px']['board']}"
+    r, g, b = one["px"]["suit"]
+    assert r > 180 and 80 < g < 150 and b < 80, f"an orange jumpsuit: {one['px']['suit']}"
+    assert all(abs(v - 128) <= 20 for v in one["px"]["head"]), f"the face from the photo, pasted in: {one['px']['head']}"
+    assert two["note"].endswith(", of the biggest face, 1 other face left out"), "two faces: nobody is named on the board"
+
+
+def dressed_crimes(tmp_path):
+    return dressed(tmp_path, "Silly.CRIMES")
+
+
+@needs_edge
+def test_a_wanted_poster_hangs_on_planks_with_a_reward(tmp_path):
+    got = dressed(tmp_path, f"""(() => {{ const run = {MUG};
+      return [run('Wanted', [face()], {{people: [], taken: null}}), Silly.REWARDS]; }})()""")
+    w, rewards = got
+    assert (w["w"], w["h"]) == (1920, 1080)
+    assert w["note"].startswith("Wanted for ") and w["note"].endswith(", of the biggest face")
+    r, g, b = w["px"]["poster"]
+    assert r > 180 and g > 150 and b > 100 and r > b + 40, f"the poster's paper: {w['px']['poster']}"
+    r, g, b = w["px"]["planks"]
+    assert 70 < r < 120 and g < r and b < g, f"wooden planks behind: {w['px']['planks']}"
+    assert len(rewards) == 5
+
+
+@needs_edge
+def test_a_tilted_head_is_not_cut_out(tmp_path):
+    """29 Nov 2026, on our photos: a head lying over on one side got through and its hair was cut sideways."""
+    got = dressed(tmp_path, """(() => {
+      const tilt = (f, a) => f.map(p => ({ x: 0.5 + (p.x - 0.5) * Math.cos(a) - (p.y - 0.55) * Math.sin(a),
+                                           y: 0.55 + (p.x - 0.5) * Math.sin(a) + (p.y - 0.55) * Math.cos(a), z: 0 }));
+      const c = grey();
+      // the second is tilted and turned so its nose sits straight below the eyes on the picture
+      return [[0, 0.2], [0.07 * Math.tan(0.7), 0.7]].map(([n, a]) =>
+        Silly.dress(c, [tilt(face(n), a)], 'Mugshot', {people: []}).split(' ')[0]);
+    })()""")
+    assert got[0] == "Mugshot", "a little tilt is fine"
+    assert got[1] != "Mugshot", "a head well over on its side gets another look"
+
+
+@needs_edge
+def test_a_head_looking_down_is_not_cut_out(tmp_path):
+    """29 Nov 2026, on our photos: a child looking down was cut with the hair going sideways. Looking down
+    shows as the nose tip dropping towards the mouth (ninety five per cent of the way there, against about
+    seventy face on); looking up cut fine."""
+    got = dressed(tmp_path, """(() => {
+      const c = grey(), down = face(), up = face();
+      down[1] = {x: 0.5, y: 0.55 + 0.093, z: 0};  // eyes at -0.04, mouth at 0.1: the nose most of the way down
+      up[1] = {x: 0.5, y: 0.55 - 0.012, z: 0};
+      return [down, up].map(f => Silly.dress(c, [f], 'Wanted', {people: []}).split(' ')[0]);
+    })()""")
+    assert got[0] != "Wanted", "looking down gets another look"
+    assert got[1] == "Wanted", "looking up is fine"
