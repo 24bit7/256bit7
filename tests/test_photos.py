@@ -313,3 +313,39 @@ def test_on_this_day_is_this_month_and_day_in_earlier_years(lib):
     ]))
     got = lib.on_this_day(today=date(2026, 11, 26))
     assert sorted(p.id for p in got) == ["node0001", "node0002"]
+
+
+# ---- Skip names (Ben, 28 Nov 2026): a face group named skip1, skip2 ... is someone not to show
+
+@pytest.fixture
+def party(lib):
+    lib.refresh(FakeAmazon([
+        node(1, people=["skip1"], inline=False),               # another family's kid alone: hidden
+        node(2, people=["Evie", "skip3"], inline=False),       # Evie with a friend: stays, as Evie's
+        node(3, unnamed=["Bzq1"], inline=False),               # ours, missed by Amazon: stays
+        node(4, people=["Skip 2"], unnamed=["Bzq2"], inline=False),  # a Skip face and nobody named: hidden
+        node(5, people=["SKIP11", "skip4"], inline=False),     # two Skip faces: hidden
+        node(6, tags=["sea"], inline=False),                   # nobody: stays
+    ]))
+    return lib
+
+
+def test_a_photo_whose_only_named_faces_are_skip_ones_is_never_shown(party):
+    shown = {p.id for p in party.all()}
+    assert shown == {"node0002", "node0003", "node0006"}
+    assert {p.id for p in party.pick(10)} == shown
+    assert party.count() == 3 and party.skipped() == 3
+    assert party.count(Rule(faces=True)) == 2 and party.with_faces() == 2
+
+
+def test_skip_names_never_appear_as_people(party):
+    assert party.people() == [("Evie", 1)]
+    evie = next(p for p in party.all() if p.id == "node0002")
+    assert evie.people == ["Evie"], "Face Swap's two-people check and captions don't count the Skip face"
+    assert party.count(Rule(people=("skip1",))) == 0
+
+
+def test_settings_says_how_many_are_skipped(party, tmp_path):
+    from config import status
+    st = status(party, tmp_path / "none.json", tmp_path / "photos", now=party.refreshed())
+    assert st["skipped"] == 3 and st["photos"] == 3 and st["people"] == 1

@@ -499,7 +499,7 @@ function showStatus(st) {
   state = st;
   if (st.signed_in) {
     $('#acct').firstChild.textContent = 'Signed in to Amazon Photos';
-    $('#acctStatus').innerHTML = `<b>${fmt(st.photos)} photos</b>, ${st.people} people, ${st.tags} tags. Refreshed ${st.refreshed}; refreshes once a day on its own.`;
+    $('#acctStatus').innerHTML = `<b>${fmt(st.photos)} photos</b>, ${st.people} people, ${st.tags} tags.${st.skipped ? ` ${fmt(st.skipped)} skipped for faces named Skip.` : ''} Refreshed ${st.refreshed}; refreshes once a day on its own.`;
     $('#signBtn').textContent = 'Sign Out';
     $('#refreshBtn').disabled = false;
     if (st.with_faces) $('#showNote').textContent = `People: ${fmt(st.with_faces)} of your ${fmt(st.photos)} photos have someone in them. People and scenery: ${fmt(st.with_scenery)}, adding sea, mountains, sunsets and the like with nobody in them. Plates and paperwork stay out of both.`;

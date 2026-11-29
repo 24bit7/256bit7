@@ -70,6 +70,7 @@ def status(lib, jar_path, cache_dir, now=None, settings=None):
         "photos": photos,
         "people": len(lib.people()),
         "with_faces": lib.with_faces(),
+        "skipped": lib.skipped(),
         "with_scenery": lib.count(Rule(faces=True, scenery=True)),
         "owners": [{"id": o, "count": n, "me": o == lib.me()} for o, n in lib.owners()],
         "tags": len(lib.tags()),

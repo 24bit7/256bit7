@@ -24,6 +24,10 @@ MEGABYTE = 1_000_000
 SCENERY = ("sea", "beach", "ocean", "waterfront", "mountain", "hill", "countryside", "lake", "waterfall",
            "sunset", "red_sky", "sky", "snow", "cave", "canyon", "farm", "garden", "lawn", "tree", "plant",
            "flower", "leaf", "rock")
+# A face group named with "skip" in it (skip1, skip2 ...) is someone Ben doesn't want on the
+# screen: other families' kids at a party (Ben, 28 Nov 2026). A photo whose only named faces
+# are Skip ones is never shown; with someone else named in it, it stays, without the Skip name.
+SKIP = "skip"
 LABEL_PAUSE = 0.25  # seconds between the group searches of a refresh
 CAP = 100 * MEGABYTE  # about four hundred screen-sized copies: an hour of show if Amazon is down
 SCHEMA = """
@@ -107,6 +111,15 @@ class Rule:
         if self.tags and not any(t.lower() in {x.lower() for x in photo.tags} for t in self.tags):
             return False
         return True
+
+
+def is_skip(name):
+    return SKIP in str(name).lower()
+
+
+def skipped(people):
+    """True when every name in the photo is a Skip one (and there is at least one)."""
+    return bool(people) and all(is_skip(n) for n in people)
 
 
 def in_span(d, span):
@@ -326,7 +339,7 @@ class Library:
         # Android keeps a deleted photo in its bin for a month as .trashed-<stamp>-<name>,
         # and Amazon's app uploads the bin too (found 26 Nov 2026). Never show those.
         rows = self.db.execute("SELECT * FROM photos WHERE gone=0 AND name NOT LIKE '.trashed-%'").fetchall()
-        photos = [self._photo(r) for r in rows]
+        photos = [self._photo(r) for r in rows if not skipped(json.loads(r["people"]))]
         if rule:
             photos = [p for p in photos if rule.matches(p)]
         return photos
@@ -346,14 +359,20 @@ class Library:
         return int(row["turn"] or 0) if row else 0
 
     def with_faces(self):
-        return self.db.execute("SELECT count(*) FROM photos WHERE gone=0 AND faces=1").fetchone()[0]
+        return sum(1 for p in self.all() if p.faces)
+
+    def skipped(self):
+        """How many photos are kept off the screen because their only named faces are Skip ones."""
+        return sum(1 for r in self.db.execute("SELECT people FROM photos WHERE gone=0 AND name NOT LIKE '.trashed-%'")
+                   if skipped(json.loads(r["people"])))
 
     def people(self):
-        """Names seen in the index with how many photos each, most first."""
+        """Names seen in the index with how many photos each, most first. Skip names never."""
         counts = {}
         for r in self.db.execute("SELECT people FROM photos WHERE gone=0"):
             for name in json.loads(r["people"]):
-                counts[name] = counts.get(name, 0) + 1
+                if not is_skip(name):
+                    counts[name] = counts.get(name, 0) + 1
         return sorted(counts.items(), key=lambda kv: -kv[1])
 
     def tags(self):
@@ -366,7 +385,7 @@ class Library:
     @staticmethod
     def _photo(r):
         return Photo(r["id"], r["owner"], r["name"], r["taken"], r["width"], r["height"],
-                     json.loads(r["people"]), json.loads(r["tags"]), r["place"], r["last_shown"], bool(r["faces"]), int(r["turn"] or 0))
+                     [n for n in json.loads(r["people"]) if not is_skip(n)], json.loads(r["tags"]), r["place"], r["last_shown"], bool(r["faces"]), int(r["turn"] or 0))
 
     # -- picking ----------------------------------------------------------
 

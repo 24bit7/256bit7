@@ -6,6 +6,7 @@ Early days. What works today, from the command line:
 
 - Sign in to Amazon Photos in a window of the app's own. You type your password and any code yourself; the app never sees them.
 - Index the whole library, Family Vault included, with the tags and face groups Amazon has worked out.
+- Keep someone off the screen: name their face group in Amazon Photos with "skip" in it (skip1, skip2 and so on). A photo is skipped when its only named faces are Skip ones; with one of your people named in it too, it still shows.
 - Keep only a rolling hundred megabytes of screen-sized copies, about four hundred photos, so a small disk is fine and there's an hour of show if Amazon is down.
 - Pick photos at random, leaning away from ones shown lately, with rules by date, person and tag.
 - Run the show full screen: fade, slide, drift, and prints piling on a table, with a blurred backdrop and the date. Any key, click or real mouse move ends it, except R.
