@@ -239,8 +239,11 @@ class Feeder:
                     item["halloween"] = True
             if look:
                 item = stamp(item, look)
+            today = self.lib._now().date()
+            if p.date and (p.date.month, p.date.day) == (today.month, today.day) and p.date.year < today.year:
+                # any photo from today's date gets "Three years ago today", not only On This Day's (Ben, 29 Nov 2026)
+                item["years_ago"] = today.year - p.date.year
             if p is special:
-                item["years_ago"] = self.lib._now().date().year - p.date.year
                 item["linger"] = self.otd_linger
             return item
         return None

@@ -185,7 +185,15 @@ let fx = 'fade', idx = -1, timer = null, paused = false, current = null, prints 
 let useBackdrop = true, useCaption = true, useSource = false;
 
 const fmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-function yearsAgo(n) { return n === 1 ? 'A year ago today' : n + ' years ago today'; }
+const ONES = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
+  'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+function inWords(n) { return n < 20 ? ONES[n] : n < 100 ? TENS[Math.floor(n / 10)] + (n % 10 ? ' ' + ONES[n % 10] : '') : String(n); }
+function yearsAgo(n) {  // in words, as all the show's text is: "Three years ago today"
+  if (n === 1) return 'A year ago today';
+  const w = inWords(n);
+  return w[0].toUpperCase() + w.slice(1) + ' years ago today';
+}
 function dateOf(p) {
   const d = p.years_ago ? yearsAgo(p.years_ago) : (p.taken ? fmt.format(new Date(p.taken)) : '');
   return useSource && p.source ? (d ? p.source + ': ' + d : p.source) : d;

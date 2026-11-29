@@ -188,11 +188,27 @@ def test_on_this_day_takes_every_nth_slot_with_its_own_linger(tmp_path):
     lib.refresh(am)
     feeder = Feeder(lib, lambda: am, otd_every=3, otd_linger=20)
     items = [feeder.one() for _ in range(6)]
-    slots = [n for n, i in enumerate(items) if i.get("years_ago")]
+    slots = [n for n, i in enumerate(items) if i.get("linger")]
     assert slots == [2, 5]  # the third and the sixth; the one photo comes round again
     special = [items[n] for n in slots]
     assert all(s["id"] == "node0009" and s["years_ago"] == 3 and s["linger"] == 20 for s in special)
     assert all("linger" not in items[n] for n in range(6) if n not in slots)
+    lib.close()
+
+
+def test_any_photo_from_todays_date_says_how_many_years_ago(tmp_path):
+    """Ben, 29 Nov 2026: not only On This Day's own photos. A photo picked at random that was taken on
+    today's date says "Three years ago today" too, without On This Day's longer hold."""
+    from datetime import datetime
+    lib = Library(tmp_path / "db", tmp_path / "photos", now=lambda: datetime(2026, 11, 26, 20, 0))
+    am = FakeAmazon([node(1, taken="2023-11-26T10:00:00.000Z"), node(2, taken="2023-11-25T10:00:00.000Z"),
+                     node(3, taken="2026-11-26T08:00:00.000Z")])
+    lib.refresh(am)
+    feeder = Feeder(lib, lambda: am)
+    items = {i["id"]: i for i in (feeder.one() for _ in range(9))}
+    assert items["node0001"]["years_ago"] == 3 and "linger" not in items["node0001"]
+    assert "years_ago" not in items["node0002"], "the day before isn't today's date"
+    assert "years_ago" not in items["node0003"], "taken this morning: no years ago"
     lib.close()
 
 
@@ -234,3 +250,16 @@ def test_a_plan_with_no_photos_steps_aside(tmp_path):
     feeder.plan_for = lambda today: rules_mod.plan_for(today, [], list(rules_mod.DEFAULT_RULES))
     assert feeder.one() is not None and feeder.plan.label == "Guy Fawkes Night" and feeder.plan_count == 0
     lib.close()
+
+
+def test_the_page_says_the_years_in_words():
+    """The show's text has numbers in words: "Three years ago today", not "3 years ago today"."""
+    import edge
+    if not edge.available():
+        pytest.skip("needs Microsoft Edge")
+    from pathlib import Path
+    page = Path(__file__).resolve().parent.parent / "ui" / "effects.html"
+    with edge.Page(page.as_uri()) as p:
+        p.wait_for("typeof yearsAgo === 'function'")
+        got = p.eval("[1, 3, 6, 21].map(yearsAgo)")
+    assert got == ["A year ago today", "Three years ago today", "Six years ago today", "Twenty one years ago today"]
