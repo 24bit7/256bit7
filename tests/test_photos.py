@@ -349,3 +349,32 @@ def test_settings_says_how_many_are_skipped(party, tmp_path):
     from config import status
     st = status(party, tmp_path / "none.json", tmp_path / "photos", now=party.refreshed())
     assert st["skipped"] == 3 and st["photos"] == 3 and st["people"] == 1
+
+
+# ---- a refresh that stops partway (28 Nov 2026: Settings closed during Refresh Now)
+
+class Stops(FakeAmazon):
+    """Amazon that stops answering once the group searches start, as when the window running the
+    refresh is closed partway."""
+    def walk(self, filters="type:(PHOTOS)", context="all", progress=None):
+        if filters != "type:(PHOTOS)":
+            raise ConnectionError("gone")
+        yield from super().walk(filters, context, progress)
+
+
+def test_a_refresh_that_stops_partway_leaves_the_names_as_they_were(lib):
+    nodes = [node(1, people=["Evie"], tags=["plant"], inline=False), node(2, unnamed=["Bzq1"], inline=False)]
+    lib.refresh(FakeAmazon(nodes))
+    with pytest.raises(ConnectionError):
+        lib.refresh(Stops(nodes))
+    by_id = {p.id: p for p in lib.all()}
+    assert by_id["node0001"].people == ["Evie"] and by_id["node0001"].tags == ["plant"] and by_id["node0001"].faces
+    assert by_id["node0002"].faces, "the unnamed face is still known"
+    assert lib.people() == [("Evie", 1)]
+
+
+def test_a_name_taken_off_in_amazon_goes_at_the_next_full_refresh(lib):
+    lib.refresh(FakeAmazon([node(1, people=["Evie"], tags=["plant"], inline=False)]))
+    lib.refresh(FakeAmazon([node(1, inline=False)]))
+    p = lib.all()[0]
+    assert p.people == [] and p.tags == [] and not p.faces

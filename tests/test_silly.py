@@ -386,7 +386,7 @@ def test_a_mugshot_replaces_the_photo_with_the_head_on_a_height_chart(tmp_path):
     one, two = got["one"], got["two"]
     assert one["replaced"] and (one["w"], one["h"]) == (1920, 1080), "a scene for the TV, not the photo"
     assert one["note"].startswith("Mugshot for ") and one["note"].endswith(", of EVIE")
-    assert one["note"][len("Mugshot for "):-len(", of EVIE")].capitalize() in dressed_crimes(tmp_path)
+    assert one["note"][len("Mugshot for "):-len(", of EVIE")] in [c.lower() for c in dressed_crimes(tmp_path)]
     assert all(v < 40 for v in one["px"]["board"]), f"the black board: {one['px']['board']}"
     r, g, b = one["px"]["suit"]
     assert r > 180 and 80 < g < 150 and b < 80, f"an orange jumpsuit: {one['px']['suit']}"

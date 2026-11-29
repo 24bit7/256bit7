@@ -230,9 +230,14 @@ class Library:
             raise
 
     def _refresh(self, amazon, progress, label_progress, stamp):
+        # The walk leaves each photo's people, tags and faces as they were: they're replaced only at the
+        # end, once every group search is back, so a refresh that stops partway (Settings closed during
+        # Refresh Now, 28 Nov 2026) doesn't leave the photos it reached with nobody in them.
         seen = new = 0
+        inline = {}  # what a node carried itself, kept for the labelling
         for node in amazon.walk("type:(PHOTOS)", context="all", progress=progress):
             row = node_to_row(node)
+            inline[row["id"]] = (json.loads(row["people"]), json.loads(row["tags"]))
             seen += 1
             self._begin()  # a short transaction per page: the show may be waiting to write
             cur = self.db.execute("SELECT id FROM photos WHERE id = ?", (row["id"],)).fetchone()
@@ -245,12 +250,12 @@ class Library:
             else:
                 self.db.execute(
                     "UPDATE photos SET owner=:owner, name=:name, taken=:taken, year=:year, month=:month, day=:day,"
-                    " width=:width, height=:height, people=:people, tags=:tags, place=:place, last_seen=:stamp, gone=0, faces=0 WHERE id=:id",
+                    " width=:width, height=:height, place=:place, last_seen=:stamp, gone=0 WHERE id=:id",
                     row | {"stamp": stamp})
             if seen % 200 == 0:
                 self._commit()
         self._commit()
-        self._label(amazon, label_progress)
+        self._label(amazon, label_progress, inline)
         try:
             self.learn_me(amazon)
         except Exception:
@@ -261,7 +266,7 @@ class Library:
         self._commit()
         return seen, new, gone
 
-    def _label(self, amazon, progress=None):
+    def _label(self, amazon, progress, inline):
         """Give each photo its tags and faces.
 
         A node from Amazon's search carries neither: Amazon only answers them
@@ -270,7 +275,8 @@ class Library:
         named people, about a hundred short requests). Only the face groups Ben
         has named in Amazon Photos are indexed, under their names: the unnamed
         ones (`clusterId`) are codes nobody can ask for. Anything a node did
-        carry inline is kept too."""
+        carry inline is kept too. Every photo the walk saw (`inline`) gets its people, tags and faces
+        replaced in one go, so a name taken off in Amazon goes too."""
         groups = amazon.groups()
         found = {"tags": {}, "people": {}}
         faces = set()
@@ -288,18 +294,15 @@ class Library:
                 faces.add(n["id"]) if column == "faces" else found[column].setdefault(n["id"], set()).add(label)
         faces |= set(found["people"])
         done = 0
-        for pid in set(found["tags"]) | set(found["people"]) | faces:
-            self._begin()
-            cur = self.db.execute("SELECT tags, people FROM photos WHERE id = ?", (pid,)).fetchone()
-            if cur is None:
-                continue
-            tags = sorted(set(json.loads(cur["tags"])) | found["tags"].get(pid, set()))
-            people = sorted(set(json.loads(cur["people"])) | found["people"].get(pid, set()))
+        for pid, (own_people, own_tags) in inline.items():
+            if done % 200 == 0:
+                self._commit()  # the show may be waiting to mark a photo shown
+                self._begin()
+            tags = sorted(set(own_tags) | found["tags"].get(pid, set()))
+            people = sorted(set(own_people) | found["people"].get(pid, set()))
             self.db.execute("UPDATE photos SET tags=?, people=?, faces=? WHERE id=?",
                             (json.dumps(tags), json.dumps(people), int(pid in faces or bool(people)), pid))
             done += 1
-            if done % 200 == 0:
-                self._commit()  # the show may be waiting to mark a photo shown
         self._commit()
 
     def on_this_day(self, rule=None, today=None):
