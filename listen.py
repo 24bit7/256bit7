@@ -31,10 +31,18 @@ import time
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote
 
 import paths
 
 PORT = 52190
+@dataclass
+class Raw:
+    """A reply that isn't JSON: an icon or a face for the app."""
+    data: bytes
+    kind: str
+
+
 PREFIX = "/256bit7"  # Funnel's path; taken off if it comes through
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 OURS = ("python.exe", "pythonw.exe", "256bit7.scr", "256bit7.exe")
@@ -324,9 +332,10 @@ def make_server(key, handle, port=PORT, app=None):
             return p[len(PREFIX):] if p.startswith(PREFIX + "/") else p
 
         def _reply(self, code, payload):
-            data = json.dumps(payload).encode("utf-8")
+            raw = isinstance(payload, Raw)
+            data = payload.data if raw else json.dumps(payload).encode("utf-8")
             self.send_response(code)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", payload.kind if raw else "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -405,7 +414,10 @@ def app_handler(box, pc_key, shows=None, people=None):
     phone's calls that work give back the phone's state, so the app redraws from one reply.
 
       POST /app/join   {"code", "name"}  no key yet: the reply has {"phone": key to keep, "state"}
-      GET  /app/state
+      GET  /app/state     with "rows" of looks and their icons, and "people" [{"name", "face"}]: the face's
+                          stamp, or None while the show hasn't kept one (faces.py)
+      GET  /app/icon/<look's icon>   an SVG from ui/icons
+      GET  /app/face/<name>          a JPEG, for someone in "people" with a face
       POST /app/ask    {"look"} or {"person"} (Pick On: someone from the state's "people")
       POST /app/cancel {"id"}
                        with no show on, ask starts one as "open photo box" does: "started": true
@@ -414,7 +426,10 @@ def app_handler(box, pc_key, shows=None, people=None):
       Settings:        POST /pc/code {"admin"}, GET /pc/phones, POST /pc/remove {"id"},
                        POST /pc/phone {"id", "on"} (Turn Off, Turn On)
     """
+    import faces
     import jukebox
+
+    icons = {jukebox.icon_name(x) for x in jukebox.LOOKS}
 
     def pickable():
         try:
@@ -424,7 +439,7 @@ def app_handler(box, pc_key, shows=None, people=None):
 
     def state(pid):
         out = box.state(pid)
-        out["people"] = pickable()  # Pick On: who the app can choose (photos.Library.pick_on)
+        out["people"] = [{"name": n, "face": faces.stamp(n)} for n in pickable()]  # Pick On (photos.Library.pick_on)
         return out
 
     def ask(pid, body):
@@ -453,6 +468,18 @@ def app_handler(box, pc_key, shows=None, people=None):
                 key, pid = box.join(str(body.get("code") or ""), body.get("name"))
                 return 200, {"phone": key, "state": state(pid)}
             pid = box.phone(headers.get("X-256bit7-Phone", ""))
+            if method == "GET" and path.startswith("/app/icon/"):
+                name = unquote(path[len("/app/icon/"):])
+                if name not in icons:
+                    return 404, {"error": "not found"}
+                return 200, Raw((paths.UI / "icons" / name).read_bytes(), "image/svg+xml")
+            if method == "GET" and path.startswith("/app/face/"):
+                name = unquote(path[len("/app/face/"):]).strip().lower()
+                who = next((n for n in pickable() if n.lower() == name), None)
+                data = faces.read(who) if who else None
+                if data is None:
+                    return 404, {"error": "No face for them yet."}
+                return 200, Raw(data, "image/jpeg")
             calls = {
                 ("GET", "/app/state"): lambda: None,
                 ("POST", "/app/ask"): lambda: ask(pid, body),

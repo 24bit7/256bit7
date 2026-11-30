@@ -26,6 +26,9 @@
 // names the person when the photo has one face and one named person in it. A turned head cut badly in
 // the mock-up, so a photo with no big face looking at the camera gets another look.
 //
+// Pick On's faces (Ben, 30 Nov 2026): a photo of one person alone whose card has no clear face yet
+// comes with face_for, and prepare() hands back a square crop of the face with the photo (faceCrop).
+//
 // Speech Bubble (Ben, 30 Nov 2026, from the mock-up on our photos): the biggest face says one of our
 // lines in a comic bubble, its tail at the mouth; two faces about as big have a two-line chat, left
 // first. Lines only from here, never typed on a phone. A photo with one of Amazon's tags below
@@ -751,16 +754,45 @@
     ctx.drawImage(img, -img.width / 2, -img.height / 2);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const notes = turn ? [`turned ${turn} degrees`] : [];
+    let face = null;
+    if (p.face_for) {  // Pick On's card (faces.py): the crop is taken before any look is painted
+      try {
+        faces = detect(await load());
+        face = faceCrop(faces);
+        notes.push(face ? `face for ${p.face_for}` : `no face for ${p.face_for}`);
+      } catch (e) { notes.push('face not found: ' + e); faces = null; }
+    }
     if (p.silly) {
       const lm = await load();
-      faces = detect(lm);
+      if (!p.face_for || !faces) faces = detect(lm);
       if (faces.length) {
         const bigs = faces.map(frame).filter(isBig);
         const [look, why] = chooseLook(p.look, bigs.length, !!p.halloween, bigs.filter(facing).length);
         notes.push('silly: ' + why + paint(look, p));
       } else notes.push('silly: no face found');
     }
-    return { src: cv.toDataURL('image/jpeg', 0.92), note: notes.join(', '), width: cv.width, height: cv.height, faces: p.silly ? faces.length : null };
+    return { src: cv.toDataURL('image/jpeg', 0.92), note: notes.join(', '), width: cv.width, height: cv.height,
+             faces: p.silly ? faces.length : null, face };
+  }
+
+  // Pick On's card (Ben, 30 Nov 2026): the biggest face, cut square with room round it, at 240 pixels.
+  // Its score is the face's width as a share of the photo's short side, and faces.py keeps the best.
+  // On 25 of our photos of the seven people, asking for one face looking at the camera (Cut Out's test)
+  // turned down half: the same face was often found twice, and a head a little turned was refused. So a
+  // face found again in the same place doesn't count, a second face half as big means someone else is
+  // in it after all, and a turned head scores at TURNED of its size, so a face to the front wins.
+  const CARD = 240, TURNED = 0.6;
+  function faceCrop(found, canvas) {  // the canvas: the tests' own, with a drawn face
+    if (canvas) { cv = canvas; ctx = canvas.getContext('2d', { willReadFrequently: true }); }
+    if (!found.length) return null;
+    const all = found.map(frame).sort((a, b) => b.w - a.w), F = all[0], short = Math.min(cv.width, cv.height);
+    if (all.slice(1).some(o => dist(o.nose, F.nose) > F.w * 0.6 && o.w > F.w * 0.5)) return null;
+    if (Math.abs(F.a) > LEVEL) return null;
+    const side = Math.min(F.h * 1.55, short), half = side / 2;
+    const cx = Math.max(half, Math.min(cv.width - half, F.nose.x)), cy = Math.max(half, Math.min(cv.height - half, (F.top.y + F.chin.y) / 2 - F.h * 0.08));
+    const c = document.createElement('canvas'); c.width = c.height = CARD;
+    c.getContext('2d').drawImage(cv, cx - half, cy - half, side, side, 0, 0, CARD, CARD);
+    return { size: F.w / short * (facing(F) ? 1 : TURNED), src: c.toDataURL('image/jpeg', 0.9) };
   }
 
   // A look painted on faces already found, on a canvas of your own (the tests use it with a drawn face).
@@ -770,5 +802,5 @@
     return paint(look, photo);
   }
 
-  window.Silly = { prepare, load, pickLook, chooseLook, assign, dress, lineFor, LOOKS, CRIMES, REWARDS, SAY, CHAT, TAGGED, canvas: () => cv };
+  window.Silly = { prepare, load, faceCrop, pickLook, chooseLook, assign, dress, lineFor, LOOKS, CRIMES, REWARDS, SAY, CHAT, TAGGED, canvas: () => cv };
 })();

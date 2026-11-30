@@ -538,3 +538,35 @@ def test_a_bubble_with_no_room_beside_the_face_shrinks_rather_than_cover_the_eye
     assert got["note"] == 'Speech Bubble: "Is there sugar in this?"'
     assert got["bubble"] > 5000, "the bubble is above the head"
     assert got["eyes"] == 0, "and the eyes are clear"
+
+
+# ---------- Pick On's faces (Ben, 30 Nov 2026) ----------
+
+@needs_edge
+def test_a_face_for_pick_on_is_one_face_to_the_front_cut_square(tmp_path):
+    got = dressed(tmp_path, """(() => {
+      const one = Silly.faceCrop([face()], grey());
+      const moved = (f, dx, k = 1) => f.map(p => ({ x: 0.5 + (p.x - 0.5) * k + dx, y: 0.55 + (p.y - 0.55) * k, z: 0 }));
+      const tilt = f => f.map(p => ({ x: 0.5 + (p.x - 0.5) * Math.cos(0.7) - (p.y - 0.55) * Math.sin(0.7),
+                                      y: 0.55 + (p.x - 0.5) * Math.sin(0.7) + (p.y - 0.55) * Math.cos(0.7), z: 0 }));
+      return { size: one.size, jpeg: one.src.startsWith('data:image/jpeg;base64,'),
+               twice: Silly.faceCrop([face(), moved(face(), 0.02, 0.97)], grey()),
+               two: Silly.faceCrop([moved(face(), -0.25, 0.6), moved(face(), 0.25, 0.6)], grey()),
+               small: Silly.faceCrop([face(), moved(face(), 0.4, 0.3)], grey()),
+               turned: Silly.faceCrop([face(0.1)], grey()), over: Silly.faceCrop([tilt(face())], grey()),
+               none: Silly.faceCrop([], grey()) };
+    })()""")
+    assert got["jpeg"] and abs(got["size"] - 0.34) < 0.03, got["size"]
+    assert got["twice"] and abs(got["twice"]["size"] - 0.34) < 0.03, "the same face found twice is still one face"
+    assert got["two"] is None, "two people: not a photo of one alone after all"
+    assert got["small"] and abs(got["small"]["size"] - 0.34) < 0.03, "a little face far behind doesn't spoil it"
+    assert got["turned"] and got["turned"]["size"] < got["size"] * 0.7, "a turned head counts, but a face to the front beats it"
+    assert got["over"] is None, "a head lying over on its side makes a poor card"
+    assert got["none"] is None
+
+
+def test_the_face_is_cut_before_a_look_is_painted():
+    """The kids' cards show the face itself, never one in a Zombie look."""
+    js = (UI / "silly.js").read_text(encoding="utf-8")
+    body = js[js.index("async function prepare(p)"):js.index("// Pick On's card (Ben")]
+    assert body.index("faceCrop(faces)") < body.index("paint(look, p)")

@@ -257,11 +257,14 @@ async function next(immediate) {
 function note(msg) { if (window.pywebview) pywebview.api.log(msg); }
 
 // A photo with a turn, or a silly one, is drawn again first (silly.js); if that fails it shows as it is.
+// A photo of one person alone may also bring back their face for Pick On's card in the kids' app (faces.py).
 async function dressed(p) {
-  if (!p.turn && !p.silly) return p;
+  if (!p.turn && !p.silly && !p.face_for) return p;
   try {
     const r = await Silly.prepare(p);
     if (r.note) note(r.note);
+    if (r.face && window.pywebview) pywebview.api.face(p.face_for, r.face.size, r.face.src);
+    if (!p.turn && !p.silly) return p;  // only looked for a face: the photo shows as it came
     return Object.assign({}, p, { src: r.src, plain: p.src });
   } catch (e) {
     note('not dressed: ' + e);

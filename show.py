@@ -7,6 +7,7 @@ two ready, fetching screen-sized copies from Amazon when they aren't cached yet
 and falling back to what is cached when Amazon can't be reached. If the index is
 a day old, a second thread refreshes it meanwhile.
 """
+import base64
 import json
 import os
 import queue
@@ -23,6 +24,7 @@ from amazon import AmazonError
 import photos as photos_mod
 from photos import Library, Rule
 
+import faces as faces_mod
 import paths
 
 PAGE = paths.UI / "effects.html"
@@ -260,6 +262,8 @@ class Feeder:
             item = {"src": file_url(path), "taken": p.taken, "name": p.name, "id": p.id,
                     "source": self.names.get(p.owner, ""), "people": list(p.people), "turn": p.turn,
                     "faces": bool(p.faces), "tags": list(p.tags)}  # tags: Speech Bubble's lines (ui/silly.js)
+            if p.faces and len(p.people) == 1 and photos_mod.solo(p, p.people[0]) and faces_mod.wants(p.people[0]):
+                item["face_for"] = p.people[0]  # the page finds the face and hands it back for Pick On's card (faces.py)
             if plan and plan.silly and p.faces:  # while a Silly Faces rule runs, every photo with a face (ui/silly.js)
                 item["silly"] = True
                 if plan.halloween:  # Zombie and Demon (rules.RuleDef.halloween)
@@ -426,6 +430,20 @@ class Api:
         if self._front:
             self._feeder.log(f"in front: {self._front()}")
         self._feeder.log(f"cursor nudged: {nudge_cursor()}")
+
+    def face(self, name, size, src):
+        """A face for Pick On's card, from a photo of `name` alone: a JPEG data URL. Kept if it beats the last."""
+        try:
+            data = str(src or "")
+            if not data.startswith("data:image/jpeg;base64,") or len(data) > faces_mod.LARGEST * 2:
+                return False
+            kept = faces_mod.offer(str(name or ""), size, base64.b64decode(data.split(",", 1)[1], validate=True))
+        except Exception as e:
+            self._feeder.log(f"face not kept for {name}: {type(e).__name__}: {e}")
+            return False
+        if kept:
+            self._feeder.log(f"face kept for {name}, {round(float(size) * 100)} per cent of the photo")
+        return kept
 
     def log(self, msg):
         """The page's own notes: an image that failed to load, a script error."""

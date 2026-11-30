@@ -373,7 +373,7 @@ def test_the_app_lists_who_it_can_pick_on_and_asks_for_one(box):
     app = listen.app_handler(box, "pc-key", people=lambda: ["Evie", "Max"])
     key, pid = box.join(box.new_code()["code"], "Tori")
     code, got = app("GET", "/app/state", {"X-256bit7-Phone": key}, {})
-    assert code == 200 and got["state"]["people"] == ["Evie", "Max"]
+    assert code == 200 and got["state"]["people"] == [{"name": "Evie", "face": None}, {"name": "Max", "face": None}]
     code, got = app("POST", "/app/ask", {"X-256bit7-Phone": key}, {"person": "evie"})
     assert code == 200 and got["state"]["now"]["person"] == "Evie" and got["state"]["now"]["look"] is None
     code, got = app("POST", "/app/ask", {"X-256bit7-Phone": key}, {"person": "Julie"})
@@ -413,3 +413,124 @@ def test_while_someone_is_picked_on_the_show_runs_their_photos_alone_each_with_a
     assert show.stamp({"id": "x", "faces": True, "people": ["Max"]}, None, "Evie") == {"id": "x", "faces": True, "people": ["Max"], "plan_silly": False}, \
         "a photo picked ahead without Evie in shows as it is"
     lib.close()
+
+
+# ---- the app's rows, icons and Pick On's faces (Ben, 30 Nov 2026, Looks tab mock-up)
+
+JPEG = b"\xff\xd8\xff\xe0" + b"a face" * 10
+
+
+def test_every_look_is_in_one_row_once_and_has_an_icon():
+    looks = [x for _, row in jukebox.ROWS for x in row]
+    assert sorted(looks) == sorted(jukebox.LOOKS) and len(looks) == len(set(looks))
+    assert [t for t, _ in jukebox.ROWS] == ["Dress Up", "Change the Face", "Cut Out"]
+    icons = Path(jukebox.__file__).parent / "ui" / "icons"
+    for x in jukebox.LOOKS:
+        svg = (icons / jukebox.icon_name(x)).read_text(encoding="utf-8")
+        assert svg.startswith("<svg") and 'viewBox="0 0 48 48"' in svg, x
+    assert jukebox.icon_name("Speech Bubble") == "speech-bubble.svg"
+
+
+def test_the_look_a_phone_asked_for_last_leads_its_row_on_that_phone_only(box):
+    evie, max_ = join(box, "Evie"), join(box, "Max")
+
+    def firsts(pid):
+        return {r["title"]: r["looks"][0]["name"] for r in box.state(pid)["rows"]}
+    plain = firsts(evie)
+    assert plain == {"Dress Up": "Cat Eyes", "Change the Face": "Big Eyes", "Cut Out": "Mugshot"}
+    box.ask(evie, "Speech Bubble")
+    box.ask(evie, "wanted")
+    assert firsts(evie) == {"Dress Up": "Speech Bubble", "Change the Face": "Big Eyes", "Cut Out": "Wanted"}
+    assert firsts(max_) == plain, "Max's phone is as it was"
+    row = box.state(evie)["rows"][0]["looks"]
+    assert [x["name"] for x in row].count("Speech Bubble") == 1 and len(row) == 8
+    assert row[0] == {"name": "Speech Bubble", "icon": "speech-bubble.svg"}
+    box.ask(evie, person="Bear")
+    assert firsts(evie)["Dress Up"] == "Speech Bubble", "Pick On leaves the rows alone"
+
+
+def test_icons_and_faces_need_the_phones_key(box):
+    import faces
+    app = listen.app_handler(box, "pc-key", people=lambda: ["Evie", "Max"])
+    key, _ = box.join(box.new_code()["code"], "Tori")
+    faces.offer("Evie", 0.3, JPEG)
+    for path in ("/app/icon/dog.svg", "/app/face/Evie"):
+        code, got = app("GET", path, {}, {})
+        assert code == 401 and not isinstance(got, listen.Raw), path
+        code, got = app("GET", path, {"X-256bit7-Phone": key + "x"}, {})
+        assert code == 401, path
+    code, got = app("GET", "/app/icon/speech-bubble.svg", {"X-256bit7-Phone": key}, {})
+    assert code == 200 and got.kind == "image/svg+xml" and got.data.startswith(b"<svg")
+    for bad in ("/app/icon/..%2F..%2Fsettings.json", "/app/icon/nope.svg", "/app/icon/"):
+        assert app("GET", bad, {"X-256bit7-Phone": key}, {})[0] == 404, bad
+    code, got = app("GET", "/app/face/evie", {"X-256bit7-Phone": key}, {})
+    assert code == 200 and got.kind == "image/jpeg" and got.data == JPEG
+
+
+def test_pick_on_has_no_face_until_the_show_keeps_one_and_only_for_who_can_be_picked(box):
+    import faces
+    app = listen.app_handler(box, "pc-key", people=lambda: ["Evie", "Max"])
+    key, _ = box.join(box.new_code()["code"], "Tori")
+    hdr = {"X-256bit7-Phone": key}
+    assert [p["face"] for p in app("GET", "/app/state", hdr, {})[1]["state"]["people"]] == [None, None]
+    assert app("GET", "/app/face/Max", hdr, {})[0] == 404, "no face for Max yet"
+    faces.offer("Max", 0.12, JPEG)
+    faces.offer("Julie", 0.3, JPEG)
+    people = app("GET", "/app/state", hdr, {})[1]["state"]["people"]
+    assert people[0] == {"name": "Evie", "face": None} and isinstance(people[1]["face"], int)
+    assert app("GET", "/app/face/Max", hdr, {})[0] == 200
+    assert app("GET", "/app/face/Julie", hdr, {})[0] == 404, "Julie has a face kept but isn't in Pick On"
+
+
+def test_a_smaller_face_never_replaces_a_bigger_one(tmp_path):
+    import faces
+    f = tmp_path / "f"
+    assert faces.wants("Evie", f)
+    assert faces.offer("Evie", 0.1, JPEG + b"1", f)
+    assert not faces.offer("evie", 0.09, JPEG + b"2", f), "smaller"
+    assert faces.read("Evie", f) == JPEG + b"1"
+    assert faces.offer("Evie ", 0.25, JPEG + b"3", f)
+    assert faces.read("EVIE", f) == JPEG + b"3" and not faces.wants("Evie", f), "clear enough: no more looking"
+    assert not faces.offer("Max", 0.05, JPEG, f), "too small to make a card"
+    assert not faces.offer("Max", 0.3, b"<svg>", f), "only a JPEG"
+    assert not faces.offer("", 0.3, JPEG, f)
+    assert faces.stamp("Max", f) is None and faces.read("Max", f) is None
+
+
+def test_the_show_asks_for_a_face_only_from_a_photo_of_one_person_alone_until_it_has_a_clear_one(tmp_path):
+    import faces
+    import show
+    from fakes import FakeAmazon, node
+    from photos import Library
+    nodes = [node(1, people=["Evie"]), node(2, people=["Evie", "Max"]), node(3, people=["Max"], unnamed=("cl_x",)), node(4)]
+    lib = Library(tmp_path / "db", tmp_path / "photos", now=lambda: datetime(2026, 11, 30, 18, 0))
+    am = FakeAmazon(nodes)
+    lib.refresh(am)
+    feeder = show.Feeder(lib, lambda: am)
+    items = {i["id"]: i for i in (feeder.one() for _ in range(24))}
+    assert items["node0001"]["face_for"] == "Evie"
+    assert not any("face_for" in items[k] for k in items if k != "node0001"), "with Max, with a stranger, nobody"
+    faces.offer("Evie", 0.25, JPEG)
+    assert not any("face_for" in feeder.one() for _ in range(12)), "Evie's face is clear enough now"
+    lib.close()
+
+
+def test_the_page_hands_a_face_back_as_a_jpeg_and_the_show_keeps_it():
+    import base64
+    import faces
+    import show
+    logs = []
+    api = show.Api(type("F", (), {"log": lambda self, m: logs.append(m)})(), {})
+    src = "data:image/jpeg;base64," + base64.b64encode(JPEG).decode()
+    assert api.face("Evie", 0.2, src) is True and faces.read("Evie") == JPEG
+    assert api.face("Evie", 0.1, src) is False, "smaller"
+    assert api.face("Max", 0.3, "data:image/png;base64,AAAA") is False
+    assert api.face("Max", 0.3, "data:image/jpeg;base64,not base64!") is False
+    assert faces.read("Max") is None and any("face kept for Evie" in m for m in logs)
+
+
+def test_the_show_page_sends_the_face_on_and_shows_the_photo_as_it_came():
+    page = (Path(jukebox.__file__).parent / "ui" / "effects.html").read_text(encoding="utf-8")
+    fn = page[page.index("async function dressed(p)"):page.index("// R turns the photo")]
+    assert "!p.face_for" in fn and "pywebview.api.face(p.face_for, r.face.size, r.face.src)" in fn
+    assert fn.index("pywebview.api.face") < fn.index("if (!p.turn && !p.silly) return p;")

@@ -29,6 +29,28 @@ import asked
 # the Cut Out row (29 Nov 2026); Speech Bubble goes in the Dress Up row (30 Nov)
 LOOKS = ("Sunglasses", "Moustache", "Party Hat", "Dog", "Googly Eyes", "Santa Hat", "Cat Eyes", "Zombie",
          "Demon", "Big Eyes", "Tiny Mouth", "Big Head", "Squash", "Face Swap", "Mugshot", "Wanted", "Speech Bubble")
+# the app's rows (Ben, 30 Nov 2026, board PickShelves), each in the order the app shows them; the look a
+# phone asked for last leads its row on that phone (Jukebox.state). Pick On is the app's fourth row.
+ROWS = (("Dress Up", ("Cat Eyes", "Dog", "Googly Eyes", "Moustache", "Party Hat", "Santa Hat", "Speech Bubble", "Sunglasses")),
+        ("Change the Face", ("Big Eyes", "Big Head", "Demon", "Face Swap", "Squash", "Tiny Mouth", "Zombie")),
+        ("Cut Out", ("Mugshot", "Wanted")))
+
+
+def icon_name(look):
+    """The look's line icon in ui/icons, served to the app at /app/icon/<this>: "speech-bubble.svg"."""
+    return look.lower().replace(" ", "-") + ".svg"
+
+
+def rows(led=None):
+    """The rows for one phone: [{"title", "looks": [{"name", "icon"}]}], the look it asked for last first."""
+    led = led or {}
+    out = []
+    for title, looks in ROWS:
+        first = [x for x in looks if x == led.get(title)]
+        out.append({"title": title, "looks": [{"name": x, "icon": icon_name(x)} for x in first + [x for x in looks if x not in first]]})
+    return out
+
+
 LASTS = (30, 60, 120, 300)  # half a minute, a minute, two, five: the admin's choices
 DEFAULT_LASTS = 60
 CODE_LIFE = 600  # a join code works once, for ten minutes
@@ -242,7 +264,7 @@ class Jukebox:
             return (s["phones"].get(phone) or {}).get("name", "Someone")
         now, start = s["now"], t
         out = {"me": {"name": me["name"], "admin": me["admin"], "on": me["on"]}, "looks": list(LOOKS),
-               "lasts": s["lasts"], "now": None, "queue": [], "rest": None}
+               "rows": rows(me.get("led")), "lasts": s["lasts"], "now": None, "queue": [], "rest": None}
         if now:
             out["now"] = {"id": now["id"], "look": now.get("look"), "person": now.get("person"), "name": name(now["phone"]),
                           "mine": now["phone"] == pid, "left": max(0, round(now["until"] - t))}
@@ -279,6 +301,8 @@ class Jukebox:
             if person:
                 item["person"] = person
             me["asked"] = t  # for Settings' Phones card: "asked four minutes ago"
+            if look:  # it leads its row on this phone from now on
+                me["led"] = {**(me.get("led") or {}), **{title: look for title, looks in ROWS if look in looks}}
             s["next"] += 1
             _insert(s, item)
             return item["id"]

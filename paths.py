@@ -58,6 +58,7 @@ LISTEN_PID = CACHE / "listen.pid"  # the listener that's running, so the Voice c
 ASKED = CACHE / "asked.json"  # what Alexa was asked for, for a while (asked.py)
 JUKEBOX = CACHE / "jukebox.json"  # the kids' phones, their queue and rests (jukebox.py); the listener writes it
 PC_KEY = CACHE / "pc_key.txt"  # Settings' key for the listener's /pc calls (adding and removing phones)
+FACES = CACHE / "faces"  # Pick On's faces for the app's cards (faces.py); the show writes, the listener reads
 
 
 def show_command():

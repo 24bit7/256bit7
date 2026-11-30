@@ -14,6 +14,7 @@ def asked_in_tmp(monkeypatch, tmp_path):
     """What Alexa was asked for (asked.py) goes to the test's own folder, never the app's cache."""
     import paths
     monkeypatch.setattr(paths, "ASKED", tmp_path / "asked.json")
+    monkeypatch.setattr(paths, "FACES", tmp_path / "faces")  # Pick On's faces (faces.py)
 
 
 @pytest.fixture(autouse=True)
