@@ -25,13 +25,20 @@
 // wobbly white scissor edge, and pasted into a scene drawn here, which replaces the photo. The scene
 // names the person when the photo has one face and one named person in it. A turned head cut badly in
 // the mock-up, so a photo with no big face looking at the camera gets another look.
+//
+// Speech Bubble (Ben, 30 Nov 2026, from the mock-up on our photos): the biggest face says one of our
+// lines in a comic bubble, its tail at the mouth; two faces about as big have a two-line chat, left
+// first. Lines only from here, never typed on a phone. A photo with one of Amazon's tags below
+// (pizza, a hat, a cup) gets that tag's line half the time. Any face will do, like the stickers: on our
+// photos a bubble read well on a face too small for a funny face.
 (function () {
   const BASE = new URL('vendor/mediapipe/', document.baseURI).href;
   const STICKERS = { 'Sunglasses': 'sunglasses', 'Moustache': 'moustache', 'Party Hat': 'hat', 'Dog': 'dog', 'Googly Eyes': 'googly' };
   const PAINTS = ['Santa Hat', 'Cat Eyes', 'Zombie', 'Demon'];
   const FUNNY = ['Big Eyes', 'Tiny Mouth', 'Big Head', 'Squash'];
   const CUTOUT = ['Mugshot', 'Wanted'];
-  const LOOKS = [...Object.keys(STICKERS), ...PAINTS, ...FUNNY, 'Face Swap', ...CUTOUT];
+  const SPEECH = 'Speech Bubble';
+  const LOOKS = [...Object.keys(STICKERS), ...PAINTS, ...FUNNY, 'Face Swap', ...CUTOUT, SPEECH];
   const CRIMES = ['Farting in the car', 'Farting in a lift', 'Blaming the dog for a fart', 'Eating the last biscuit',
     'Hiding broccoli under the plate', 'Wiping bogeys on the sofa', 'Stealing the duvet', 'Not flushing',
     'Leaving Lego on the stairs', 'Excessive giggling', 'Tickling without a licence', 'Sweets before tea',
@@ -48,7 +55,31 @@
   const LIPS = [61,146,91,181,84,17,314,405,321,375,291,409,270,269,267,0,37,39,40,185];
   const MOUTH_IN = [78,95,88,178,87,14,317,402,318,324,308,415,310,311,312,13,82,81,80,191];
   const OVAL = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
-  let tracker = null, lastLook = null, lastCrime = null, lastReward = null;
+  const SAY = ['Is it bedtime yet?', 'I can smell biscuits', 'Has anyone seen my other sock?', "I've done a little burp",
+    'Can we get a dog?', 'This is my best side', "I didn't do it", "I'm not tired. YOU'RE tired.", 'Who turned the telly off?',
+    'Is it Christmas yet?'];
+  const CHAT = [['Did you just fart?', 'It was the dog.'], ['Are we there yet?', 'No.'], ["You're it!", "No, YOU'RE it!"],
+    ['Who ate the last biscuit?', 'Not me. *burp*'], ['Can I have some?', 'No.'], ["I'm hungry", 'You just had breakfast!'],
+    ['Is that a spider on my head?', "I'm not telling you."], ['Say cheese!', 'Cheeeese... wait, why?']];
+  // Amazon's tag, the line for one face, the chat for two: the first tag in this order the photo has
+  const TAGGED = [
+    ['pizza', 'Nobody touch my pizza', ['Can I have a slice?', 'Not a chance.']],
+    ['cake', 'Is that cake for me?', ['Is that cake for me?', "It's for the grown-ups."]],
+    ['food', "I'll eat yours if you don't want it", ['Are you going to eat that?', 'Yes. All of it.']],
+    ['beach', "I've got sand in my pants", ["Where's the sea gone?", "It's gone home."]],
+    ['sea', "I've got sand in my pants", ["Where's the sea gone?", "It's gone home."]],
+    ['playground', 'Push me higher!', ['Push me higher!', 'My arms are tired.']],
+    ['amusement_park', 'Again! Again!', ['Again! Again!', 'I think I might be sick.']],
+    ['car', 'Are we there yet?', ['Are we there yet?', 'No.']],
+    ['bed', 'Five more minutes!', ['Get up!', 'Five more minutes!']],
+    ['hat', 'Do you like my hat?', ['Do you like my hat?', 'I do not like your hat.']],
+    ['sunglasses', 'I look cool. I know.', ['Do I look cool?', 'No.']],
+    ['glasses', 'I can see you', ['I can see you.', 'I can see you too.']],
+    ['cup', 'Is there sugar in this?', ['Is there sugar in this?', 'Drink it and find out.']],
+    ['flower', 'Smell this. Go on.', ['Smell this.', 'Achoo!']],
+    ['tree', 'I can see my house from here', ['I can see my house from here!', "We're not that high up."]],
+  ];
+  let tracker = null, lastLook = null, lastCrime = null, lastReward = null, lastLine = null;
   let cv = null, ctx = null, faces = [];
 
   // ---------- the tracker, loaded once, from files beside the page ----------
@@ -568,10 +599,104 @@
       (F.length > 1 ? `, ${F.length - 1} other face${F.length === 2 ? '' : 's'} left out` : '');
   }
 
+  // ---------- Speech Bubble ----------
+  // A line for one face or a chat for two: the photo's tag line half the time, else one of the rest,
+  // never the same twice running.
+  function lineFor(tags, two, rnd = Math.random) {
+    const key = l => [].concat(l).join('|'), have = (tags || []).map(t => String(t).toLowerCase());
+    const hit = TAGGED.find(([t]) => have.includes(t));
+    let pool = two ? CHAT : SAY;
+    if (hit && rnd() < 0.5 && key(hit[two ? 2 : 1]) !== lastLine) pool = [hit[two ? 2 : 1]];
+    const can = pool.filter(l => key(l) !== lastLine);
+    const line = can[Math.floor(rnd() * can.length)];
+    lastLine = key(line);
+    return line;
+  }
+  function lines(g, text, maxW) {
+    const out = []; let line = '';
+    for (const w of text.split(' ')) { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t; }
+    out.push(line); return out;
+  }
+  // A rounded bubble beside the face, on the side with room (`side` -1 left, 1 right, 0 either), its
+  // tail to the mouth. With no room beside it the bubble goes above the head: a thought bubble for one
+  // face, and for a chat (`talk`) a speech tail down to the head, since a reply is said, not thought.
+  function bubble(g, W, H, F, text, side, talk) {
+    const short = Math.min(W, H), full = Math.max(short * 0.055, Math.min(short * 0.08, F.h * 0.24));
+    const gap = F.w * 0.25, roomL = F.left - gap, roomR = W - F.right - gap;
+    let size, ls, pad, bw, bh, bx, by, above, s;
+    // smaller a step at a time until it fits beside the face, or above it clear of the eyes (30 Nov 2026:
+    // three lines over a girl whose head was near the top of the photo covered her eyes)
+    for (const k of [1, 0.85, 0.7, 0.6]) {
+      size = full * k;
+      g.font = `bold ${size}px "Comic Sans MS", "Comic Neue", cursive`;
+      ls = lines(g, text, Math.max(size * 7, Math.min(W * 0.36, F.w * 2.6)));
+      const tw = Math.max(...ls.map(l => g.measureText(l).width));
+      pad = size * 0.7; bw = tw + pad * 2; bh = ls.length * size * 1.2 + pad * 1.4;
+      s = side || (roomR >= bw ? 1 : roomL >= bw ? -1 : 0);
+      above = false;
+      if (s === 1 && roomR >= bw * 0.8) bx = Math.min(W - bw - 8, F.right + gap);
+      else if (s === -1 && roomL >= bw * 0.8) bx = Math.max(8, F.left - gap - bw);
+      else { above = true; bx = Math.min(W - bw - 8, Math.max(8, (F.left + F.right) / 2 - bw / 2)); }
+      by = above ? Math.max(8, F.top.y - F.h * 0.5 - bh) : Math.max(8, Math.min(H - bh - 8, F.top.y - bh * 0.6));
+      if (above && by + bh > F.top.y) by = Math.max(8, F.top.y - bh - F.h * 0.15);
+      if (!above || by + bh <= F.eyes.y - F.h * 0.1) break;
+    }
+    side = s;
+    g.save();
+    g.lineWidth = Math.max(3, size * 0.12); g.strokeStyle = '#111'; g.fillStyle = '#fff';
+    g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = size * 0.4; g.shadowOffsetY = size * 0.12;
+    const r = Math.min(bh / 2, size * 1.1), spread = size * 0.55;
+    // the tail first, so the bubble covers its root
+    if (above && talk) {
+      const cx = bx + bw / 2, tip = { x: F.mouth.x, y: F.top.y - F.h * 0.05 };
+      g.beginPath(); g.moveTo(cx - spread, by + bh - 2); g.quadraticCurveTo(cx, (by + bh + tip.y) / 2, tip.x, tip.y);
+      g.lineTo(cx + spread, by + bh - 2); g.closePath(); g.fill(); g.stroke();
+    } else if (above) {
+      const cx = bx + bw / 2;
+      for (const [k, rr] of [[0.7, 0.16], [0.42, 0.11], [0.18, 0.07]]) {
+        const x = cx + ((F.left + F.right) / 2 - cx) * (1 - k), y = by + bh + (F.top.y - by - bh) * (1 - k);
+        g.beginPath(); g.arc(x, y, F.w * rr * 0.5 + 4, 0, Math.PI * 2); g.fill(); g.stroke();
+      }
+    } else {
+      const tip = { x: F.mouth.x + (side === 1 ? F.w * 0.18 : -F.w * 0.18), y: F.mouth.y };
+      g.beginPath();
+      if (tip.y < by + bh - r) {  // the mouth is level with the bubble: the tail comes out of its side
+        const ry = Math.max(by + r, Math.min(by + bh - r, tip.y - spread)), rx = side === 1 ? bx + 2 : bx + bw - 2;
+        g.moveTo(rx, ry); g.quadraticCurveTo((rx + tip.x) / 2, ry, tip.x, tip.y); g.lineTo(rx, ry + spread * 2);
+      } else {
+        const root = { x: side === 1 ? bx + r * 0.9 : bx + bw - r * 0.9, y: by + bh - 2 };
+        g.moveTo(root.x - spread, root.y); g.quadraticCurveTo((root.x + tip.x) / 2, (root.y + tip.y) / 2 - size * 0.4, tip.x, tip.y);
+        g.lineTo(root.x + spread, root.y);
+      }
+      g.closePath(); g.fill(); g.stroke();
+    }
+    g.beginPath(); g.roundRect(bx, by, bw, bh, r); g.fill(); g.shadowColor = 'transparent'; g.stroke();
+    if (!above || talk) {  // cover the tail's root inside the bubble
+      g.fillStyle = '#fff'; g.beginPath(); g.roundRect(bx + 3, by + 3, bw - 6, bh - 6, r * 0.9); g.fill();
+    }
+    g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    ls.forEach((l, i) => g.fillText(l, bx + bw / 2, by + pad * 0.7 + size * 0.6 + i * size * 1.2));
+    g.restore();
+  }
+  function speech(F, photo) {
+    const at = x => { const a = P(faces[x.i], 234).x, b = P(faces[x.i], 454).x; return Object.assign({}, x, { left: Math.min(a, b), right: Math.max(a, b) }); };
+    const most = Math.max(...F.map(x => x.w));
+    const talking = F.filter(x => x.w > most * 0.5).sort((a, b) => b.w - a.w).slice(0, 2).map(at);
+    const tags = (photo && photo.tags) || [], W = cv.width, H = cv.height;
+    if (talking.length === 2) {
+      const [a, b] = talking.sort((p, q) => p.mouth.x - q.mouth.x), [one, two] = lineFor(tags, true);
+      bubble(ctx, W, H, a, one, -1, true); bubble(ctx, W, H, b, two, 1, true);
+      return `${SPEECH}, a chat: "${one}" "${two}"`;
+    }
+    const line = lineFor(tags, false);
+    bubble(ctx, W, H, talking[0], line, 0, false);
+    return `${SPEECH}: "${line}"`;
+  }
+
   // ---------- one look per photo ----------
   // big: how many faces are big enough for a funny face; halloween: the rule takes in 31 October;
   // front: how many of the big ones look at the camera, for a Cut Out
-  const fits = (l, big, front) => everyFace(l) || (FUNNY.includes(l) && big > 0) || (l === 'Face Swap' && big > 1) ||
+  const fits = (l, big, front) => everyFace(l) || l === SPEECH || (FUNNY.includes(l) && big > 0) || (l === 'Face Swap' && big > 1) ||
     (CUTOUT.includes(l) && front > 0);
   function pickLook(big, rnd = Math.random, halloween = false, front = 0) {
     const can = LOOKS.filter(l => l !== lastLook && SPOOKY.includes(l) === halloween && fits(l, big, front));
@@ -600,6 +725,7 @@
       if (F.some(x => isBig(x) && facing(x))) return cutOut(look, F, photo);
       look = pickLook(F.filter(isBig).length);  // nobody to cut out after all
     }
+    if (look === SPEECH) return speech(F, photo);
     const gets = assign(look, F.map(isBig)), on = F.filter((x, k) => gets[k]);
     if (look === 'Face Swap') swapFaces();
     else if (WARPS[look]) warp(on.flatMap(WARPS[look]));
@@ -644,5 +770,5 @@
     return paint(look, photo);
   }
 
-  window.Silly = { prepare, load, pickLook, chooseLook, assign, dress, LOOKS, CRIMES, REWARDS, canvas: () => cv };
+  window.Silly = { prepare, load, pickLook, chooseLook, assign, dress, lineFor, LOOKS, CRIMES, REWARDS, SAY, CHAT, TAGGED, canvas: () => cv };
 })();

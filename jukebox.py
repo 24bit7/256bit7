@@ -25,10 +25,10 @@ from pathlib import Path
 
 import asked
 
-# the same sixteen as ui\silly.js's LOOKS (tests\test_jukebox.py checks); Mugshot and Wanted are
-# the Cut Out row (29 Nov 2026)
+# the same seventeen as ui\silly.js's LOOKS (tests\test_jukebox.py checks); Mugshot and Wanted are
+# the Cut Out row (29 Nov 2026); Speech Bubble goes in the Dress Up row (30 Nov)
 LOOKS = ("Sunglasses", "Moustache", "Party Hat", "Dog", "Googly Eyes", "Santa Hat", "Cat Eyes", "Zombie",
-         "Demon", "Big Eyes", "Tiny Mouth", "Big Head", "Squash", "Face Swap", "Mugshot", "Wanted")
+         "Demon", "Big Eyes", "Tiny Mouth", "Big Head", "Squash", "Face Swap", "Mugshot", "Wanted", "Speech Bubble")
 LASTS = (30, 60, 120, 300)  # half a minute, a minute, two, five: the admin's choices
 DEFAULT_LASTS = 60
 CODE_LIFE = 600  # a join code works once, for ten minutes

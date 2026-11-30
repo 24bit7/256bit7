@@ -259,7 +259,7 @@ class Feeder:
                 self.log(f"feeder: {self.served} photos served, {'offline' if self.offline else 'online'}")
             item = {"src": file_url(path), "taken": p.taken, "name": p.name, "id": p.id,
                     "source": self.names.get(p.owner, ""), "people": list(p.people), "turn": p.turn,
-                    "faces": bool(p.faces)}
+                    "faces": bool(p.faces), "tags": list(p.tags)}  # tags: Speech Bubble's lines (ui/silly.js)
             if plan and plan.silly and p.faces:  # while a Silly Faces rule runs, every photo with a face (ui/silly.js)
                 item["silly"] = True
                 if plan.halloween:  # Zombie and Demon (rules.RuleDef.halloween)

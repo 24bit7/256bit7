@@ -53,7 +53,7 @@ def test_the_looks_are_the_shows_looks():
     stickers = re.findall(r"'([^']+)': '", re.search(r"const STICKERS = \{([^}]*)\}", js).group(1))
     paints = re.findall(r"'([^']+)'", re.search(r"const PAINTS = \[([^\]]*)\]", js).group(1))
     funny = re.findall(r"'([^']+)'", re.search(r"const FUNNY = \[([^\]]*)\]", js).group(1))
-    assert list(jukebox.LOOKS) == stickers + paints + funny + ["Face Swap", "Mugshot", "Wanted"]
+    assert list(jukebox.LOOKS) == stickers + paints + funny + ["Face Swap", "Mugshot", "Wanted", "Speech Bubble"]
 
 
 def test_everyone_gets_a_turn_before_anyone_has_a_second(box):

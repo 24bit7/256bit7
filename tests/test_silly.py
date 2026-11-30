@@ -208,10 +208,10 @@ def test_one_look_per_photo_never_the_same_twice_running(tmp_path):
         funny = p.eval("Silly.assign('Big Eyes', [true, false, true])")
         stuck = p.eval("Silly.assign('Moustache', [true, false, true])")
         spooky = p.eval("Array.from({length: 40}, () => Silly.pickLook(3, Math.random, true))")
-    stickers = {"Sunglasses", "Moustache", "Party Hat", "Dog", "Googly Eyes", "Santa Hat", "Cat Eyes"}
+    stickers = {"Sunglasses", "Moustache", "Party Hat", "Dog", "Googly Eyes", "Santa Hat", "Cat Eyes", "Speech Bubble"}
     assert looks == ["Sunglasses", "Moustache", "Party Hat", "Dog", "Googly Eyes", "Santa Hat", "Cat Eyes", "Zombie", "Demon",
-                     "Big Eyes", "Tiny Mouth", "Big Head", "Squash", "Face Swap", "Mugshot", "Wanted"]
-    assert set(small) == stickers, "no face big enough: a sticker or a painted face"
+                     "Big Eyes", "Tiny Mouth", "Big Head", "Squash", "Face Swap", "Mugshot", "Wanted", "Speech Bubble"]
+    assert set(small) == stickers, "no face big enough: a sticker, a painted face or a speech bubble"
     assert set(one) == stickers | {"Big Eyes", "Tiny Mouth", "Big Head", "Squash"}, "one big face: no Face Swap"
     assert "Face Swap" in many and not {"Zombie", "Demon"} & set(many), "Zombie and Demon only at Halloween"
     assert set(spooky) == {"Zombie", "Demon"} and all(a != b for a, b in zip(spooky, spooky[1:])), "Halloween: the two, taking turns"
@@ -440,3 +440,101 @@ def test_a_head_looking_down_is_not_cut_out(tmp_path):
     })()""")
     assert got[0] != "Wanted", "looking down gets another look"
     assert got[1] == "Wanted", "looking up is fine"
+
+
+# ---------- Speech Bubble (Ben, 30 Nov 2026) ----------
+
+def test_the_show_hands_the_page_each_photos_tags_for_its_speech_bubble(tmp_path):
+    lib, am = library(tmp_path, [node(1, people=["Evie"], tags=("pizza", "food"))])
+    item = Feeder(lib, lambda: am).one()
+    assert sorted(item["tags"]) == ["food", "pizza"]
+    lib.close()
+
+
+@needs_edge
+def test_a_speech_bubble_line_comes_from_the_tags_half_the_time_and_never_twice_running(tmp_path):
+    got = dressed(tmp_path, """({
+      say: Silly.SAY, chat: Silly.CHAT.map(c => c.join('|')),
+      pizza: Silly.lineFor(['Pizza', 'food'], false, () => 0),
+      plain: Silly.lineFor(['pizza'], false, () => 0.9),
+      cup: Silly.lineFor(['cup'], true, () => 0),
+      none: Silly.lineFor([], true, () => 0),
+      again: [Silly.lineFor(['hat'], false, () => 0), Silly.lineFor(['hat'], false, () => 0)],
+      run: Array.from({length: 200}, () => Silly.lineFor(['car'], false)),
+      chats: Array.from({length: 200}, () => Silly.lineFor(['car'], true).join('|')) })""")
+    assert got["pizza"] == "Nobody touch my pizza", "pizza comes before food, and a tag in capitals still counts"
+    assert got["plain"] in got["say"], "the other half of the time, one of the general lines"
+    assert got["cup"] == ["Is there sugar in this?", "Drink it and find out."]
+    assert "|".join(got["none"]) in got["chat"]
+    assert got["again"][0] == "Do you like my hat?" and got["again"][1] != got["again"][0], "the hat line, then not again"
+    for run in (got["run"], got["chats"]):
+        assert all(a != b for a, b in zip(run, run[1:])), "never the same line twice running"
+    assert "Are we there yet?" in got["run"] and len(set(got["run"])) > 5
+
+
+# A face from FACE_JS, squeezed and moved across a wide grey canvas, so there's room for a bubble beside it.
+WIDE = """
+function wide() { const c = document.createElement('canvas'); c.width = 2000; c.height = 600; const g = c.getContext('2d'); g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, 2000, 600); return c; }
+function across(f, cx) { return f.map(p => ({x: cx + (p.x - 0.5) * 0.3, y: p.y, z: 0})); }
+function count(c, x0, y0, x1, y1, test) {
+  const d = c.getContext('2d').getImageData(x0, y0, x1 - x0, y1 - y0).data; let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (test(d[i], d[i + 1], d[i + 2])) n++;
+  return n;
+}
+const white = (r, g, b) => r > 235 && g > 235 && b > 235, ink = (r, g, b) => r < 40 && g < 40 && b < 40;
+"""
+
+
+@needs_edge
+def test_one_face_says_a_line_in_a_bubble_beside_it_with_the_tail_at_its_mouth(tmp_path):
+    """The face spans x 598 to 802, its mouth at about (700, 390): the bubble goes on the side with room, and
+    between the face and the bubble there is only the tail."""
+    got = dressed(tmp_path, f"""(() => {{ {WIDE}
+      const c = wide(), note = Silly.dress(c, [across(face(), 0.35)], 'Speech Bubble', {{tags: []}});
+      return {{ note, say: Silly.SAY, bubble: count(c, 860, 0, 2000, 600, white), text: count(c, 860, 0, 2000, 600, ink),
+               left: count(c, 0, 0, 590, 600, white), tail: count(c, 805, 240, 850, 390, white),
+               face: count(c, 610, 200, 790, 500, white) }}; }})()""")
+    assert got["note"].startswith('Speech Bubble: "') and got["note"][len('Speech Bubble: "'):-1] in got["say"]
+    assert got["bubble"] > 20000 and got["text"] > 500, "a white bubble with the line written in it, right of the face"
+    assert got["left"] == 0, "nothing on the other side"
+    assert got["tail"] > 50, "the tail runs from the bubble to the mouth"
+    assert got["face"] < 400, "the face itself is left clear"
+
+
+@needs_edge
+def test_two_faces_about_as_big_have_a_chat_left_first(tmp_path):
+    got = dressed(tmp_path, f"""(() => {{ {WIDE}
+      const c = wide(), note = Silly.dress(c, [across(face(), 0.65), across(face(), 0.35)], 'Speech Bubble', {{tags: ['cup']}});
+      return {{ note, chat: Silly.CHAT.map(c => c.join('|')), left: count(c, 0, 0, 590, 600, white),
+               right: count(c, 1410, 0, 2000, 600, white), middle: count(c, 1000, 0, 1001, 600, white) }}; }})()""")
+    assert got["note"].startswith('Speech Bubble, a chat: "'), got["note"]
+    said = got["note"][len('Speech Bubble, a chat: "'):-1].split('" "')
+    assert "|".join(said) in got["chat"] or said == ["Is there sugar in this?", "Drink it and find out."]
+    assert got["left"] > 20000 and got["right"] > 20000, "a bubble on the outer side of each face"
+    assert got["middle"] == 0, "nothing between them"
+
+
+@needs_edge
+def test_a_speech_bubble_goes_on_a_small_face_too(tmp_path):
+    """30 Nov 2026, on our photos: Grandad on the terrace and the hat photo read well in the mock-up, but
+    their faces are too small for a funny face, so a big-face rule turned them into a Dog and a Santa Hat."""
+    got = dressed(tmp_path, f"""(() => {{ {WIDE}
+      const c = wide(), small = f => f.map(p => ({{x: 0.35 + (p.x - 0.5) * 0.08, y: 0.4 + (p.y - 0.55) * 0.25, z: 0}}));
+      return {{ asked: Silly.chooseLook('Speech Bubble', 0), note: Silly.dress(c, [small(face())], 'Speech Bubble', {{tags: []}}),
+               bubble: count(c, 0, 0, 2000, 600, white) }}; }})()""")
+    assert got["asked"] == ["Speech Bubble", ""]
+    assert got["note"].startswith('Speech Bubble: "') and got["bubble"] > 10000
+
+
+@needs_edge
+def test_a_bubble_with_no_room_beside_the_face_shrinks_rather_than_cover_the_eyes(tmp_path):
+    """30 Nov 2026, on our photos: a big face near the top of the photo, no room either side, and a
+    two-line bubble above the head came down over her eyes."""
+    got = dressed(tmp_path, f"""(() => {{ {WIDE}
+      Math.random = () => 0;  // the cup's line, "Is there sugar in this?"
+      const c = grey(), f = face().map(p => ({{x: p.x, y: p.y - 0.25, z: 0}}));
+      const note = Silly.dress(c, [f], 'Speech Bubble', {{tags: ['cup']}});
+      return {{ note, eyes: count(c, 230, 140, 370, 172, white), bubble: count(c, 0, 0, 600, 140, white) }}; }})()""")
+    assert got["note"] == 'Speech Bubble: "Is there sugar in this?"'
+    assert got["bubble"] > 5000, "the bubble is above the head"
+    assert got["eyes"] == 0, "and the eyes are clear"
