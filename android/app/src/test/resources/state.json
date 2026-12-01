@@ -1,0 +1,143 @@
+{
+ "state": {
+  "me": {
+   "name": "Evie",
+   "admin": false,
+   "on": true
+  },
+  "looks": [
+   "Sunglasses",
+   "Moustache",
+   "Party Hat",
+   "Dog",
+   "Googly Eyes",
+   "Santa Hat",
+   "Cat Eyes",
+   "Zombie",
+   "Demon",
+   "Big Eyes",
+   "Tiny Mouth",
+   "Big Head",
+   "Squash",
+   "Face Swap",
+   "Mugshot",
+   "Wanted",
+   "Speech Bubble"
+  ],
+  "rows": [
+   {
+    "title": "Dress Up",
+    "looks": [
+     {
+      "name": "Speech Bubble",
+      "icon": "speech-bubble.svg"
+     },
+     {
+      "name": "Cat Eyes",
+      "icon": "cat-eyes.svg"
+     },
+     {
+      "name": "Dog",
+      "icon": "dog.svg"
+     },
+     {
+      "name": "Googly Eyes",
+      "icon": "googly-eyes.svg"
+     },
+     {
+      "name": "Moustache",
+      "icon": "moustache.svg"
+     },
+     {
+      "name": "Party Hat",
+      "icon": "party-hat.svg"
+     },
+     {
+      "name": "Santa Hat",
+      "icon": "santa-hat.svg"
+     },
+     {
+      "name": "Sunglasses",
+      "icon": "sunglasses.svg"
+     }
+    ]
+   },
+   {
+    "title": "Change the Face",
+    "looks": [
+     {
+      "name": "Big Eyes",
+      "icon": "big-eyes.svg"
+     },
+     {
+      "name": "Big Head",
+      "icon": "big-head.svg"
+     },
+     {
+      "name": "Demon",
+      "icon": "demon.svg"
+     },
+     {
+      "name": "Face Swap",
+      "icon": "face-swap.svg"
+     },
+     {
+      "name": "Squash",
+      "icon": "squash.svg"
+     },
+     {
+      "name": "Tiny Mouth",
+      "icon": "tiny-mouth.svg"
+     },
+     {
+      "name": "Zombie",
+      "icon": "zombie.svg"
+     }
+    ]
+   },
+   {
+    "title": "Cut Out",
+    "looks": [
+     {
+      "name": "Mugshot",
+      "icon": "mugshot.svg"
+     },
+     {
+      "name": "Wanted",
+      "icon": "wanted.svg"
+     }
+    ]
+   }
+  ],
+  "lasts": 60,
+  "now": {
+   "id": 1,
+   "look": "Dog",
+   "person": null,
+   "name": "Max",
+   "mine": false,
+   "left": 60
+  },
+  "queue": [
+   {
+    "id": 2,
+    "look": "Speech Bubble",
+    "person": null,
+    "name": "Evie",
+    "mine": true,
+    "in": 60
+   }
+  ],
+  "rest": null,
+  "people": [
+   {
+    "name": "Evie",
+    "face": null
+   },
+   {
+    "name": "Max",
+    "face": null
+   }
+  ]
+ }
+}

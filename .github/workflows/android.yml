@@ -1,0 +1,54 @@
+# Photo Box, the kids' jukebox app (1 Dec 2026): built, tested and signed here, so the media PC needs no Android
+# tools. A push to main that touches the app builds it and puts the APK on the standing "Phone app" release
+# (a pre-release, so it never becomes the screensaver's latest), replacing the last one. The key lives in the
+# repository's secrets.
+name: phone app
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: The signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "No signing key: the app must be signed with Photo Box's own key." >&2
+            exit 1
+          fi
+          # stray line endings stripped: a secret set from Windows can arrive with them
+          printf '%s' "$KEYSTORE" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/photobox.jks"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/photobox.jks" >> "$GITHUB_ENV"
+      - name: Test and build
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: gradle testReleaseUnitTest assembleRelease --no-daemon
+        working-directory: android
+      - name: Name it
+        run: cp android/app/build/outputs/apk/release/app-release.apk photo-box.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo-box
+          path: photo-box.apk
+      - name: Put it on the Phone app release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view phone-app >/dev/null 2>&1 || gh release create phone-app --prerelease --title "Phone app" \
+            --notes "Photo Box, the kids' jukebox app for 256bit7. Each build replaces the APK here." --target "$GITHUB_SHA"
+          gh release upload phone-app photo-box.apk --clobber

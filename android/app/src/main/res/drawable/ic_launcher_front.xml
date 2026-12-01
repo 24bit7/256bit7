@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A framed photo of hills and a sun, in the middle 66 of the icon's 108 (the rest may be cut by the mask) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M32,36h44a4,4 0,0 1,4 4v28a4,4 0,0 1,-4 4h-44a4,4 0,0 1,-4 -4v-28a4,4 0,0 1,4 -4z" />
+    <path android:fillColor="#FF2B6CB0" android:pathData="M33,41h42v26h-42z" />
+    <path android:fillColor="#FFF6C344" android:pathData="M64,50m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+    <path android:fillColor="#FF7BC47F" android:pathData="M33,67l12,-14 9,10 6,-6 15,10z" />
+</vector>
