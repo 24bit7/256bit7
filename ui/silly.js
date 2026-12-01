@@ -708,13 +708,15 @@
   }
   // The look a phone asked for (jukebox.py), if these faces can take it; else one picked as usual,
   // and a note saying so (a funny face needs a big face, Face Swap two, a Cut Out one looking at the camera).
-  function chooseLook(asked, big, halloween = false, front = 0) {
+  // skip: the show would rather skip this photo than swap the look (Ben, 1 Dec 2026), so no look: [null, why].
+  function chooseLook(asked, big, halloween = false, front = 0, skip = false) {
     if (asked && LOOKS.includes(asked) && fits(asked, big, front)) {
       lastLook = asked;
       return [asked, ''];
     }
-    const look = pickLook(big, Math.random, halloween, front);
     const why = CUTOUT.includes(asked) && big > 0 ? 'no big face here looks at the camera' : 'no face here is big enough';
+    if (asked && skip) return [null, `asked for ${asked}, but ${why}, so skipped`];
+    const look = pickLook(big, Math.random, halloween, front);
     return [look, asked ? `asked for ${asked}, but ${why}, so ${look}: ` : ''];
   }
   // What each face gets for a look: the look itself, or null (a small face in a funny-face photo is left as it is).
@@ -765,11 +767,15 @@
     if (p.silly) {
       const lm = await load();
       if (!p.face_for || !faces) faces = detect(lm);
+      // may_skip: a phone's look that can't go on this photo skips it (effects.html's fitting), with face_for's card kept
+      const skip = why => ({ skip: true, note: notes.concat('silly: ' + why).join(', '), face });
       if (faces.length) {
         const bigs = faces.map(frame).filter(isBig);
-        const [look, why] = chooseLook(p.look, bigs.length, !!p.halloween, bigs.filter(facing).length);
+        const [look, why] = chooseLook(p.look, bigs.length, !!p.halloween, bigs.filter(facing).length, !!p.may_skip);
+        if (!look) return skip(why);
         notes.push('silly: ' + why + paint(look, p));
-      } else notes.push('silly: no face found');
+      } else if (p.may_skip && p.look) return skip(`asked for ${p.look}, but no face found, so skipped`);
+      else notes.push('silly: no face found');
     }
     return { src: cv.toDataURL('image/jpeg', 0.92), note: notes.join(', '), width: cv.width, height: cv.height,
              faces: p.silly ? faces.length : null, face };

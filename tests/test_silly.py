@@ -571,3 +571,59 @@ def test_the_face_is_cut_before_a_look_is_painted():
     js = (UI / "silly.js").read_text(encoding="utf-8")
     body = js[js.index("async function prepare(p)"):js.index("// Pick On's card (Ben")]
     assert body.index("faceCrop(faces)") < body.index("paint(look, p)")
+
+
+# ---- a phone's look skips photos it can't go on (Ben, 1 Dec 2026: "when I select one thing, all the things come up")
+
+@needs_edge
+def test_a_phones_look_that_cant_go_on_a_photo_skips_it_rather_than_swapping(tmp_path):
+    got = dressed(tmp_path, """({
+      small: Silly.chooseLook('Wanted', 0, false, 0, true),
+      turned: Silly.chooseLook('Mugshot', 1, false, 0, true),
+      fits: Silly.chooseLook('Wanted', 1, false, 1, true),
+      swapped: Silly.chooseLook('Wanted', 0, false, 0) })""")
+    assert got["small"] == [None, "asked for Wanted, but no face here is big enough, so skipped"]
+    assert got["turned"] == [None, "asked for Mugshot, but no big face here looks at the camera, so skipped"]
+    assert got["fits"] == ["Wanted", ""]
+    assert got["swapped"][0] not in (None, "Wanted"), "past the cap the photo shows with another look, as before"
+
+
+@needs_edge
+def test_a_photo_with_no_face_found_is_skipped_too_while_a_phones_look_is_on(tmp_path):
+    Image.new("RGB", (200, 100), (40, 90, 160)).save(tmp_path / "wide.jpg")
+    (tmp_path / "t.html").write_text(f'<!doctype html><base href="{UI.as_uri()}/"><script src="silly.js"></script>', encoding="utf-8")
+    src = (tmp_path / "wide.jpg").as_uri()
+    with edge.Page((tmp_path / "t.html").as_uri()) as p:
+        got = p.eval(f"""Promise.all([
+          Silly.prepare({{src: '{src}', silly: true, look: 'Wanted', may_skip: true}}).then(r => [r.skip, r.note]),
+          Silly.prepare({{src: '{src}', silly: true, look: 'Wanted'}}).then(r => [!!r.skip, r.note])])""")
+    assert got[0] == [True, "silly: asked for Wanted, but no face found, so skipped"]
+    assert got[1] == [False, "silly: no face found"]
+
+
+@needs_edge
+def test_the_show_skips_five_photos_at_most_then_shows_the_next_with_another_look():
+    page = UI / "effects.html"
+    with edge.Page(page.as_uri()) as p:
+        p.wait_for("typeof fitting === 'function'")
+        got = p.eval("""(async () => {
+          const run = async (photos) => {
+            const asked = [], logs = [];
+            window.pywebview = { api: { next: async () => photos.shift() || { empty: true, message: 'none' },
+                                        log: m => logs.push(m), face: () => {} } };
+            Silly.prepare = async q => { asked.push(!!q.may_skip);
+              return q.may_skip && !q.fits ? { skip: true, note: 'skipped ' + q.id } : { src: 'dressed ' + q.id, note: '' }; };
+            const d = await fitting();
+            return { id: d.id, src: d.src, asked, logs };
+          };
+          const photo = (id, fits) => ({ id, src: 'plain ' + id, silly: true, look: 'Wanted', fits });
+          return {
+            third: await run([photo(1, false), photo(2, false), photo(3, true), photo(4, true)]),
+            capped: await run([1, 2, 3, 4, 5, 6, 7].map(i => photo(i, false))),
+            plain: await run([{ id: 9, src: 'plain 9' }]) };
+        })()""")
+    third, capped, plain = got["third"], got["capped"], got["plain"]
+    assert (third["id"], third["src"]) == (3, "dressed 3") and third["logs"] == ["skipped 1", "skipped 2"]
+    assert capped["id"] == 6 and capped["src"] == "dressed 6", "five skipped, the sixth shows with another look"
+    assert capped["asked"] == [True] * 5 + [False]
+    assert plain["id"] == 9 and plain["asked"] == [], "no look asked for: nothing is skipped or dressed"

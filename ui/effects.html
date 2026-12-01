@@ -228,7 +228,7 @@ async function next(immediate) {
   clearTimeout(timer);
   let p;
   if (live.on) {
-    p = await pywebview.api.next();
+    p = await fitting();
     if (p.empty) {
       caption.textContent = p.message; caption.classList.add('on');
       timer = setTimeout(next, 10000);
@@ -243,7 +243,6 @@ async function next(immediate) {
       if (f !== fx) applyFx(f, fx !== 'prints' && f !== 'prints');
     }
     sinceSwitch++;
-    p = await dressed(p);
   } else {
     if (!PHOTOS.length) return;
     idx = (idx + 1) % PHOTOS.length;
@@ -256,7 +255,21 @@ async function next(immediate) {
 
 function note(msg) { if (window.pywebview) pywebview.api.log(msg); }
 
+// The next photo, dressed. While a phone's look is on, a photo the look can't go on is skipped rather than
+// shown with another look, as asked for (Ben, 1 Dec 2026: "when I select one thing, all the things come up"),
+// but only MOST_SKIPS in a row, so a cache short of big faces never leaves the screen stuck.
+const MOST_SKIPS = 5;
+async function fitting() {
+  for (let skips = 0; ; skips++) {
+    const p = await pywebview.api.next();
+    if (p.empty) return p;
+    const d = await dressed(p.look && skips < MOST_SKIPS ? Object.assign({}, p, { may_skip: true }) : p);
+    if (d) return d;
+  }
+}
+
 // A photo with a turn, or a silly one, is drawn again first (silly.js); if that fails it shows as it is.
+// null: a phone's look can't go on it, and it's skipped (fitting).
 // A photo of one person alone may also bring back their face for Pick On's card in the kids' app (faces.py).
 async function dressed(p) {
   if (!p.turn && !p.silly && !p.face_for) return p;
@@ -264,6 +277,7 @@ async function dressed(p) {
     const r = await Silly.prepare(p);
     if (r.note) note(r.note);
     if (r.face && window.pywebview) pywebview.api.face(p.face_for, r.face.size, r.face.src);
+    if (r.skip) return null;
     if (!p.turn && !p.silly) return p;  // only looked for a face: the photo shows as it came
     return Object.assign({}, p, { src: r.src, plain: p.src });
   } catch (e) {
