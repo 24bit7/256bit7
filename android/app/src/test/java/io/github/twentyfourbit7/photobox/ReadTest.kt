@@ -30,6 +30,39 @@ class ReadTest {
     }
 
     @Test
+    fun theTopPillCountsDownWhatIsOnAndTheQueueTabCountsWhatWaits() {
+        val s = Read.state(sample)
+        assertEquals(60, s.now!!.secs)
+        assertEquals(60, s.queue[0].secs)
+        assertEquals("Dog on now · 1:00", Words.chip(s))
+        assertEquals("Dog on now · 0:42", Words.chip(s, gone = 18))
+        assertEquals("Dog on now · 0:00", Words.chip(s, gone = 90))
+        assertEquals("Nothing on", Words.chip(s.copy(now = null)))
+        assertEquals("Back at half past four", Words.chip(s.copy(rest = "Back at half past four")))
+        assertEquals("Queue (1)", Words.queueTab(s.queue.size))
+        assertEquals("Queue", Words.queueTab(0))
+        assertEquals("Pick On Evie on now · 0:05", Words.chip(s.copy(now = s.now!!.copy(look = null, person = "Evie", secs = 5))))
+    }
+
+    @Test
+    fun aChoiceIsALookOrAPersonAndTheButtonAndHintSayWhich() {
+        val s = Read.state(sample)
+        val bubble = Choice("Speech Bubble", null)
+        val evie = Choice(null, "Evie")
+        assertEquals("Pick On Evie", evie.label)
+        assertTrue(bubble.isIn(s))
+        assertTrue(evie.isIn(s))
+        assertFalse("not on this box", Choice(null, "Julie").isIn(s))
+        assertFalse("a look the PC has dropped", Choice("Monocle", null).isIn(s))
+        assertEquals("Just Evie, with a different look on each photo.", Words.hint(evie))
+        assertEquals("Double tap a look to queue it straight away.", Words.hint(bubble))
+        assertEquals("Double tap a look to queue it straight away.", Words.hint(null))
+        assertEquals("Speech Bubble is queued.", Words.asked(bubble, s))
+        val mine = s.copy(now = s.now!!.copy(look = "Speech Bubble", mine = true))
+        assertEquals("Speech Bubble is on now.", Words.asked(bubble, mine))
+    }
+
+    @Test
     fun aRefusalSaysWhyInTheBoxsOwnWords() {
         assertEquals("No face for them yet.", Read.error("""{"error": "No face for them yet."}"""))
         assertNull(Read.error("<html>Bad gateway</html>"))

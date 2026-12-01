@@ -1,39 +1,71 @@
 package io.github.twentyfourbit7.photobox
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -45,25 +77,42 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// The skeleton (stage four, 1 Dec 2026): set up with the QR code from 256bit7's Settings, then a plain list of
-// the looks, where a tap asks for one. It proves the path end to end; the real screens come next.
+// Photo Box (1 Dec 2026). Setup with the QR code from 256bit7's Settings, then the Looks tab as the board
+// (Ben, 30 Nov 2026, the Looks tab mock-up): a strip of tiles per row, the look this phone asked for last
+// leading its row, Pick On with faces (an initial until the show has kept one), a gold Queue button, double
+// tap to queue at once, and Looks / Queue along the bottom. The Queue tab is a plain list for now.
+
+private val Back = Color(0xFF1B1D22)
+private val TileBack = Color(0xFF2B2F37)
+private val Edge = Color(0xFF3A3F49)
+private val Ink = Color(0xFFE8E9EC)
+private val Dim = Color(0xFF9AA0AB)
+private val Gold = Color(0xFFE3B341)
+private val GoldBack = Color(0xFF3A3322)
+private val GoldInk = Color(0xFFF5D27A)
+private val Green = Color(0xFF6FCF97)
+private val Bar = Color(0xFF24272E)
+private val Bad = Color(0xFFFF8A80)
+private val INITIALS = listOf(0xFFC0504D, 0xFF3D7CC9, 0xFF3F8F4F, 0xFFC77C1E, 0xFF8E4BB0, 0xFF2F8F86, 0xFFC2477A).map { Color(it) }
+private val SCHEME = darkColorScheme(primary = Gold, onPrimary = Back, background = Back, onBackground = Ink, surface = Back,
+    onSurface = Ink, surfaceVariant = TileBack, onSurfaceVariant = Dim, outline = Edge, error = Bad)
+
+private const val AWAY = "Can't reach the photo box just now."
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         val store = Store(this)
         setContent {
-            MaterialTheme {
-                Surface(Modifier.fillMaxSize()) {
-                    PhotoBox(store, Modifier.safeDrawingPadding().padding(16.dp))
+            MaterialTheme(colorScheme = SCHEME) {
+                Surface(Modifier.fillMaxSize(), color = Back) {
+                    PhotoBox(store, Modifier.safeDrawingPadding())
                 }
             }
         }
     }
 }
-
-private const val AWAY = "Can't reach the photo box just now."
 
 private sealed interface Screen {
     data class Setup(val note: String? = null) : Screen
@@ -72,29 +121,36 @@ private sealed interface Screen {
     data class Looks(val state: State) : Screen
 }
 
+/** A line under the Queue button: what happened, or why not. */
+private data class Note(val text: String, val bad: Boolean = false)
+
 @Composable
 private fun PhotoBox(store: Store, modifier: Modifier) {
     var screen by remember { mutableStateOf<Screen>(if (store.key == null) Screen.Setup() else Screen.Loading) }
-    var note by remember { mutableStateOf<String?>(null) }
+    var note by remember { mutableStateOf<Note?>(null) }
     val scope = rememberCoroutineScope()
 
     // What every call does with a failure: a removed phone goes back to setup, the rest say why
-    suspend fun go(quiet: Boolean = false, call: suspend () -> State) {
+    suspend fun go(quiet: Boolean = false, call: suspend () -> State): State? {
         try {
-            screen = Screen.Looks(call())
-            if (!quiet || note == AWAY) note = null
+            val s = call()
+            screen = Screen.Looks(s)
+            if (!quiet || note?.text == AWAY) note = null
+            return s
         } catch (e: Refused) {
             if (e.code == 401) {
                 store.forget()
                 screen = Screen.Setup("This phone isn't set up with the photo box any more. Ask for a new code.")
-            } else note = e.say
+            } else note = Note(e.say, bad = true)
         } catch (e: CantReach) {
-            if (screen is Screen.Looks) note = AWAY else screen = Screen.Away
+            if (screen is Screen.Looks) note = Note(AWAY, bad = true) else screen = Screen.Away
         }
+        return null
     }
 
+    val padded = modifier.padding(16.dp)
     when (val s = screen) {
-        is Screen.Setup -> Setup(s.note, modifier) { invite, name ->
+        is Screen.Setup -> Setup(s.note, padded) { invite, name ->
             scope.launch {
                 screen = Screen.Loading
                 try {
@@ -106,15 +162,15 @@ private fun PhotoBox(store: Store, modifier: Modifier) {
                 }
             }
         }
-        Screen.Loading -> Column(modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-            CircularProgressIndicator()
+        Screen.Loading -> Column(padded.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = Gold)
             LaunchedEffect(Unit) { if (store.key != null) go { Net.state(store) } }
         }
-        Screen.Away -> Column(modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-            Text("Can't reach the photo box.", fontSize = 20.sp)
-            Text("Its computer may be off, or this phone may have no internet.")
+        Screen.Away -> Column(padded.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+            Text("Can't reach the photo box.", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Its computer may be off, or this phone may have no internet.", color = Dim, textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
-            Button(onClick = { screen = Screen.Loading }) { Text("Try Again") }
+            GoldButton("Try Again") { screen = Screen.Loading }
         }
         is Screen.Looks -> {
             LaunchedEffect(Unit) {
@@ -123,10 +179,18 @@ private fun PhotoBox(store: Store, modifier: Modifier) {
                     go(quiet = true) { Net.state(store) }
                 }
             }
-            Looks(s.state, note, store, modifier) { look ->
-                scope.launch { go { Net.ask(store, look) }; if (note == null) note = "Asked for $look." }
+            Jukebox(s.state, note, store, modifier) { choice ->
+                scope.launch { go { Net.ask(store, choice) }?.let { note = Note(Words.asked(choice, it)) } }
             }
         }
+    }
+}
+
+@Composable
+private fun GoldButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    Button(onClick = onClick, enabled = enabled, modifier = modifier.heightIn(min = 56.dp), shape = RoundedCornerShape(16.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Back)) {
+        Text(text, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -136,11 +200,12 @@ private fun Setup(note: String?, modifier: Modifier, join: (Invite, String) -> U
     var name by remember { mutableStateOf("") }
     var said by remember(note) { mutableStateOf(note) }
     Column(modifier.fillMaxSize(), Arrangement.spacedBy(16.dp)) {
-        Text("Photo Box", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Text("Ask a grown-up to open 256bit7's Settings and press Add a Phone. Then put your name in and scan the code.")
+        Spacer(Modifier.height(12.dp))
+        Text("Photo Box", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Ask a grown-up to open 256bit7's Settings and press Add a Phone. Then put your name in and scan the code.", color = Dim)
         OutlinedTextField(name, { name = it.take(20) }, label = { Text("Your name") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
-        Button(enabled = name.isNotBlank(), onClick = {
+        GoldButton("Scan Code", Modifier.fillMaxWidth(), enabled = name.isNotBlank()) {
             val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
             GmsBarcodeScanning.getClient(context, options).startScan()
                 .addOnSuccessListener { code ->
@@ -148,40 +213,181 @@ private fun Setup(note: String?, modifier: Modifier, join: (Invite, String) -> U
                     if (invite == null) said = "That isn't a photo box code." else join(invite, name.trim())
                 }
                 .addOnFailureListener { said = "The camera couldn't read a code. Try again." }
-        }) { Text("Scan Code") }
-        said?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+        said?.let { Text(it, color = Bad) }
+    }
+}
+
+// ---- the main screen
+
+@Composable
+private fun Jukebox(state: State, note: Note?, store: Store, modifier: Modifier, ask: (Choice) -> Unit) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var picked by remember { mutableStateOf<Choice?>(null) }
+    // nothing picked yet (or what was picked has gone): the look that leads the first row, as the board
+    val choice = picked?.takeIf { it.isIn(state) } ?: state.rows.firstOrNull()?.looks?.firstOrNull()?.let { Choice(it.name, null) }
+    var gone by remember { mutableIntStateOf(0) }
+    LaunchedEffect(state) {
+        gone = 0
+        while (true) {
+            delay(1_000)
+            gone++
+        }
+    }
+    Column(modifier.fillMaxSize()) {
+        Header(state, gone)
+        if (tab == 0) {
+            LazyColumn(Modifier.weight(1f)) {
+                for (row in state.rows) {
+                    item(key = row.title) {
+                        Strip(row.title, row.looks.size) {
+                            items(row.looks, key = { it.name }) { look ->
+                                val c = Choice(look.name, null)
+                                Tile(look.name, c == choice, { picked = c }, { picked = c; ask(c) }) {
+                                    AsyncImage(model = ImageRequest.Builder(LocalContext.current)
+                                        .data("${store.base}/app/icon/${Uri.encode(look.icon)}").addHeader(HEADER, store.key ?: "")
+                                        .decoderFactory(SvgDecoder.Factory()).build(),
+                                        contentDescription = null, modifier = Modifier.size(46.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+                if (state.people.isNotEmpty()) item(key = "Pick On") {
+                    Strip("Pick On", state.people.size) {
+                        itemsIndexed(state.people, key = { _, p -> p.name }) { i, p ->
+                            val c = Choice(null, p.name)
+                            Tile(p.name, c == choice, { picked = c }, { picked = c; ask(c) }) { Face(p, i, c == choice, store) }
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(8.dp)) }
+            }
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp)) {
+                GoldButton(choice?.let { "Queue ${it.label}" } ?: "Queue", Modifier.fillMaxWidth(), enabled = choice != null) {
+                    choice?.let(ask)
+                }
+                Text(note?.text ?: Words.hint(choice), color = if (note?.bad == true) Bad else Dim, fontSize = 13.sp,
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 18.dp))
+            }
+        } else {
+            QueueList(state, gone, Modifier.weight(1f))
+        }
+        Tabs(tab, state.queue.size) { tab = it }
     }
 }
 
 @Composable
-private fun Looks(state: State, note: String?, store: Store, modifier: Modifier, ask: (String) -> Unit) {
-    val context = LocalContext.current
-    LazyColumn(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        item { Text("Hi ${state.me}", fontSize = 24.sp, fontWeight = FontWeight.Bold) }
-        item {
-            val now = state.now
-            Text(when {
-                state.rest != null -> state.rest
-                now == null -> "Nothing on. Pick a look!"
-                now.mine -> "On now: your ${now.what}"
-                else -> "On now: ${now.what} for ${now.name}"
-            })
-            if (state.queue.isNotEmpty()) Text("Waiting: ${state.queue.joinToString { if (it.mine) "you" else it.name }}")
-            note?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+private fun Header(state: State, gone: Int) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f)) {
+            Text("Hi ${state.me}", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Pick a look for the photo box.", fontSize = 15.sp, color = Dim, modifier = Modifier.padding(top = 4.dp))
         }
-        for (row in state.rows) {
-            item { Text(row.title, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp)) }
-            items(row.looks, key = { row.title + it.name }) { look ->
-                Row(Modifier.fillMaxWidth().clickable { ask(look.name) }.padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context).data("${store.base}/app/icon/${look.icon}")
-                            .addHeader(HEADER, store.key ?: "").decoderFactory(SvgDecoder.Factory()).build(),
-                        contentDescription = null, modifier = Modifier.size(48.dp))
-                    Spacer(Modifier.size(12.dp))
-                    Text(look.name, fontSize = 18.sp)
-                }
+        Row(Modifier.heightIn(min = 44.dp).clip(CircleShape).background(TileBack).border(1.dp, Edge, CircleShape)
+            .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (state.now != null) Green else Dim))
+            Text(Words.chip(state, gone), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+    }
+}
+
+/** A row's title, the arrow that moves it along three tiles (back to the start at the end), and the tiles. */
+@Composable
+private fun Strip(title: String, count: Int, tiles: LazyListScope.() -> Unit) {
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+        if (count > 3) Box(Modifier.size(40.dp).clip(CircleShape).clickable {
+            scope.launch {
+                list.animateScrollToItem(if (list.canScrollForward) (list.firstVisibleItemIndex + 3).coerceAtMost(count - 1) else 0)
+            }
+        }, contentAlignment = Alignment.Center) { Arrow() }
+    }
+    LazyRow(state = list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
+}
+
+@Composable
+private fun Arrow() {
+    Canvas(Modifier.size(28.dp)) {
+        val k = size.width / 28f
+        val p = Path().apply {
+            moveTo(7 * k, 14 * k); lineTo(20 * k, 14 * k)
+            moveTo(15 * k, 8 * k); lineTo(21 * k, 14 * k); lineTo(15 * k, 20 * k)
+        }
+        drawPath(p, Dim, style = Stroke(width = 2.5f * k, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+/** One tile: a tap picks it, a double tap queues it at once. */
+@Composable
+private fun Tile(name: String, on: Boolean, tap: () -> Unit, twice: () -> Unit, picture: @Composable () -> Unit) {
+    val onTap by rememberUpdatedState(tap)
+    val onTwice by rememberUpdatedState(twice)
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.size(108.dp, 120.dp).clip(shape).background(if (on) GoldBack else TileBack).border(2.dp, if (on) Gold else Edge, shape)
+        .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }, onDoubleTap = { onTwice() }) }.padding(horizontal = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+        picture()
+        Text(name, color = if (on) GoldInk else Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    }
+}
+
+/** Pick On's card: the face the show kept (its stamp in the link, so a better one is fetched), or an initial. */
+@Composable
+private fun Face(p: Person, i: Int, on: Boolean, store: Store) {
+    val ring = Modifier.size(64.dp).clip(CircleShape)
+    if (p.face != null) {
+        AsyncImage(model = ImageRequest.Builder(LocalContext.current)
+            .data("${store.base}/app/face/${Uri.encode(p.name)}?v=${p.face}").addHeader(HEADER, store.key ?: "").build(),
+            contentDescription = null, contentScale = ContentScale.Crop, modifier = ring.border(2.dp, if (on) Gold else Ink, CircleShape))
+    } else {
+        Box(ring.background(INITIALS[i % INITIALS.size]), contentAlignment = Alignment.Center) {
+            Text(p.name.take(1).uppercase(), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+        }
+    }
+}
+
+@Composable
+private fun Tabs(tab: Int, waiting: Int, pick: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().background(Bar).drawBehind { drawLine(Edge, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }) {
+        listOf("Looks", Words.queueTab(waiting)).forEachIndexed { i, label ->
+            Box(Modifier.weight(1f).heightIn(min = 60.dp).clickable { pick(i) }, contentAlignment = Alignment.Center) {
+                Text(label, fontSize = 15.sp, color = if (i == tab) Gold else Dim,
+                    fontWeight = if (i == tab) FontWeight.ExtraBold else FontWeight.Bold)
             }
         }
+    }
+}
+
+/** The Queue tab, plain for now: what's on and what's waiting, in order. */
+@Composable
+private fun QueueList(state: State, gone: Int, modifier: Modifier) {
+    LazyColumn(modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Spacer(Modifier.height(8.dp)) }
+        val now = state.now
+        if (now == null && state.queue.isEmpty()) item {
+            Text("Nothing waiting. Pick a look!", color = Dim, fontSize = 15.sp)
+        }
+        if (now != null) item { TurnCard(now, "${Words.clock(now.secs - gone)} left", true) }
+        items(state.queue, key = { it.id }) { TurnCard(it, "in ${Words.clock(it.secs - gone)}", false) }
+    }
+}
+
+@Composable
+private fun TurnCard(t: Turn, time: String, on: Boolean) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(Modifier.fillMaxWidth().clip(shape).background(if (on) GoldBack else TileBack).border(2.dp, if (on) Gold else Edge, shape)
+        .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(t.what, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = if (on) GoldInk else Ink)
+            Text(if (t.mine) "You" else t.name, fontSize = 13.sp, color = Dim)
+        }
+        Text(time, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (on) GoldInk else Dim)
     }
 }

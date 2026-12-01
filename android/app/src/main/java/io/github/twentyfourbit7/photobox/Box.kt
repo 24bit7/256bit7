@@ -11,8 +11,40 @@ const val HEADER = "X-256bit7-Phone"
 data class Look(val name: String, val icon: String)
 data class Row(val title: String, val looks: List<Look>)
 data class Person(val name: String, val face: Long?)
-data class Turn(val id: String, val look: String?, val person: String?, val name: String, val mine: Boolean) {
+/** On now (secs: how long it has left) or waiting (secs: how long until it goes on). */
+data class Turn(val id: String, val look: String?, val person: String?, val name: String, val mine: Boolean, val secs: Int) {
     val what: String get() = look ?: person?.let { "Pick On $it" } ?: "a look"
+}
+
+/** What a tap picks: a look, or a person for Pick On. */
+data class Choice(val look: String?, val person: String?) {
+    val label: String get() = look ?: "Pick On $person"
+    fun isIn(s: State) = if (look != null) s.rows.any { r -> r.looks.any { it.name == look } } else s.people.any { it.name == person }
+}
+
+/** The words the screens use, here so the tests can read them. */
+object Words {
+    fun clock(secs: Int): String = secs.coerceAtLeast(0).let { "%d:%02d".format(it / 60, it % 60) }
+
+    /** The pill at the top right. gone: seconds since the state came, so it counts down between looks at the box. */
+    fun chip(s: State, gone: Int = 0): String {
+        val now = s.now
+        return when {
+            s.rest != null -> s.rest
+            now == null -> "Nothing on"
+            else -> "${now.what} on now · ${clock(now.secs - gone)}"
+        }
+    }
+
+    fun hint(c: Choice?) = if (c?.person != null) "Just ${c.person}, with a different look on each photo."
+        else "Double tap a look to queue it straight away."
+
+    fun queueTab(n: Int) = if (n > 0) "Queue ($n)" else "Queue"
+
+    fun asked(c: Choice, s: State): String {
+        val now = s.now
+        return if (now != null && now.mine && now.what == c.label) "${c.label} is on now." else "${c.label} is queued."
+    }
 }
 
 data class State(
@@ -40,6 +72,7 @@ object Read {
         person = o.text("person"),
         name = o.optString("name", "Someone"),
         mine = o.optBoolean("mine"),
+        secs = o.optInt("left", o.optInt("in", 0)),
     )
 
     /** A reply's state: the whole reply ({"state": ...}) or the state alone. */
