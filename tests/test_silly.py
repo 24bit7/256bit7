@@ -510,7 +510,8 @@ def test_two_faces_about_as_big_have_a_chat_left_first(tmp_path):
     assert got["note"].startswith('Speech Bubble, a chat: "'), got["note"]
     said = got["note"][len('Speech Bubble, a chat: "'):-1].split('" "')
     assert "|".join(said) in got["chat"] or said == ["Is there sugar in this?", "Drink it and find out."]
-    assert got["left"] > 20000 and got["right"] > 20000, "a bubble on the outer side of each face"
+    # the lines are random: "No." makes a bubble of about twelve thousand pixels, a long line three times that
+    assert got["left"] > 8000 and got["right"] > 8000, "a bubble on the outer side of each face"
     assert got["middle"] == 0, "nothing between them"
 
 
