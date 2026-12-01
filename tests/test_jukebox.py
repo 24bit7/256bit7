@@ -424,6 +424,7 @@ def test_every_look_is_in_one_row_once_and_has_an_icon():
     looks = [x for _, row in jukebox.ROWS for x in row]
     assert sorted(looks) == sorted(jukebox.LOOKS) and len(looks) == len(set(looks))
     assert [t for t, _ in jukebox.ROWS] == ["Dress Up", "Change the Face", "Cut Out"]
+    assert dict(jukebox.ROWS)["Cut Out"] == ("Mugshot", "Wanted", "Speech Bubble"), "Ben, 1 Dec 2026: beside the Cut Outs"
     icons = Path(jukebox.__file__).parent / "ui" / "icons"
     for x in jukebox.LOOKS:
         svg = (icons / jukebox.icon_name(x)).read_text(encoding="utf-8")
@@ -439,14 +440,15 @@ def test_the_look_a_phone_asked_for_last_leads_its_row_on_that_phone_only(box):
     plain = firsts(evie)
     assert plain == {"Dress Up": "Cat Eyes", "Change the Face": "Big Eyes", "Cut Out": "Mugshot"}
     box.ask(evie, "Speech Bubble")
-    box.ask(evie, "wanted")
-    assert firsts(evie) == {"Dress Up": "Speech Bubble", "Change the Face": "Big Eyes", "Cut Out": "Wanted"}
-    assert firsts(max_) == plain, "Max's phone is as it was"
-    row = box.state(evie)["rows"][0]["looks"]
-    assert [x["name"] for x in row].count("Speech Bubble") == 1 and len(row) == 8
+    row = box.state(evie)["rows"][2]["looks"]
+    assert [x["name"] for x in row].count("Speech Bubble") == 1 and len(row) == 3
     assert row[0] == {"name": "Speech Bubble", "icon": "speech-bubble.svg"}
+    box.ask(evie, "sunglasses")
+    box.ask(evie, "wanted")
+    assert firsts(evie) == {"Dress Up": "Sunglasses", "Change the Face": "Big Eyes", "Cut Out": "Wanted"}
+    assert firsts(max_) == plain, "Max's phone is as it was"
     box.ask(evie, person="Bear")
-    assert firsts(evie)["Dress Up"] == "Speech Bubble", "Pick On leaves the rows alone"
+    assert firsts(evie)["Cut Out"] == "Wanted", "Pick On leaves the rows alone"
 
 
 def test_icons_and_faces_need_the_phones_key(box):

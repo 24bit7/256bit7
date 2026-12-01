@@ -29,10 +29,6 @@
     "title": "Dress Up",
     "looks": [
      {
-      "name": "Speech Bubble",
-      "icon": "speech-bubble.svg"
-     },
-     {
       "name": "Cat Eyes",
       "icon": "cat-eyes.svg"
      },
@@ -98,6 +94,10 @@
    {
     "title": "Cut Out",
     "looks": [
+     {
+      "name": "Speech Bubble",
+      "icon": "speech-bubble.svg"
+     },
      {
       "name": "Mugshot",
       "icon": "mugshot.svg"

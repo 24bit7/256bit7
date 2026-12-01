@@ -26,14 +26,14 @@ from pathlib import Path
 import asked
 
 # the same seventeen as ui\silly.js's LOOKS (tests\test_jukebox.py checks); Mugshot and Wanted are
-# the Cut Out row (29 Nov 2026); Speech Bubble goes in the Dress Up row (30 Nov)
+# the Cut Out row (29 Nov 2026), and Speech Bubble beside them (Ben, 1 Dec 2026)
 LOOKS = ("Sunglasses", "Moustache", "Party Hat", "Dog", "Googly Eyes", "Santa Hat", "Cat Eyes", "Zombie",
          "Demon", "Big Eyes", "Tiny Mouth", "Big Head", "Squash", "Face Swap", "Mugshot", "Wanted", "Speech Bubble")
 # the app's rows (Ben, 30 Nov 2026, board PickShelves), each in the order the app shows them; the look a
 # phone asked for last leads its row on that phone (Jukebox.state). Pick On is the app's fourth row.
-ROWS = (("Dress Up", ("Cat Eyes", "Dog", "Googly Eyes", "Moustache", "Party Hat", "Santa Hat", "Speech Bubble", "Sunglasses")),
+ROWS = (("Dress Up", ("Cat Eyes", "Dog", "Googly Eyes", "Moustache", "Party Hat", "Santa Hat", "Sunglasses")),
         ("Change the Face", ("Big Eyes", "Big Head", "Demon", "Face Swap", "Squash", "Tiny Mouth", "Zombie")),
-        ("Cut Out", ("Mugshot", "Wanted")))
+        ("Cut Out", ("Mugshot", "Wanted", "Speech Bubble")))
 
 
 def icon_name(look):
