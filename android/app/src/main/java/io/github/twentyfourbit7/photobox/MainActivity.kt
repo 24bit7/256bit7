@@ -35,11 +35,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,7 +84,8 @@ import kotlinx.coroutines.launch
 // Photo Box (1 Dec 2026). Setup with the QR code from 256bit7's Settings, then the Looks tab as the board
 // (Ben, 30 Nov 2026, the Looks tab mock-up): a strip of tiles per row, the look this phone asked for last
 // leading its row, Pick On with faces (an initial until the show has kept one), a gold Queue button, double
-// tap to queue at once, and Looks / Queue along the bottom. The Queue tab is a plain list for now.
+// tap to queue at once, and Looks / Queue along the bottom. On the Queue tab a card swipes left to remove it:
+// any card on the admin's phone, a phone's own on the rest (Ben, 5 Dec 2026).
 
 private val Back = Color(0xFF1B1D22)
 private val TileBack = Color(0xFF2B2F37)
@@ -93,6 +98,7 @@ private val GoldInk = Color(0xFFF5D27A)
 private val Green = Color(0xFF6FCF97)
 private val Bar = Color(0xFF24272E)
 private val Bad = Color(0xFFFF8A80)
+private val RemoveRed = Color(0xFFC0392B)
 private val INITIALS = listOf(0xFFC0504D, 0xFF3D7CC9, 0xFF3F8F4F, 0xFFC77C1E, 0xFF8E4BB0, 0xFF2F8F86, 0xFFC2477A).map { Color(it) }
 private val SCHEME = darkColorScheme(primary = Gold, onPrimary = Back, background = Back, onBackground = Ink, surface = Back,
     onSurface = Ink, surfaceVariant = TileBack, onSurfaceVariant = Dim, outline = Edge, error = Bad)
@@ -128,6 +134,7 @@ private data class Note(val text: String, val bad: Boolean = false)
 private fun PhotoBox(store: Store, modifier: Modifier) {
     var screen by remember { mutableStateOf<Screen>(if (store.key == null) Screen.Setup() else Screen.Loading) }
     var note by remember { mutableStateOf<Note?>(null) }
+    var resets by remember { mutableIntStateOf(0) }  // a removal the box refused: the swiped card comes back
     val scope = rememberCoroutineScope()
 
     // What every call does with a failure: a removed phone goes back to setup, the rest say why
@@ -179,9 +186,11 @@ private fun PhotoBox(store: Store, modifier: Modifier) {
                     go(quiet = true) { Net.state(store) }
                 }
             }
-            Jukebox(s.state, note, store, modifier) { choice ->
-                scope.launch { go { Net.ask(store, choice) }?.let { note = Note(Words.asked(choice, it)) } }
-            }
+            Jukebox(s.state, note, store, resets, modifier,
+                ask = { choice -> scope.launch { go { Net.ask(store, choice) }?.let { note = Note(Words.asked(choice, it)) } } },
+                remove = { t ->
+                    scope.launch { if (go { Net.cancel(store, t) } != null) note = Note(Words.removed(t)) else resets++ }
+                })
         }
     }
 }
@@ -221,7 +230,8 @@ private fun Setup(note: String?, modifier: Modifier, join: (Invite, String) -> U
 // ---- the main screen
 
 @Composable
-private fun Jukebox(state: State, note: Note?, store: Store, modifier: Modifier, ask: (Choice) -> Unit) {
+private fun Jukebox(state: State, note: Note?, store: Store, resets: Int, modifier: Modifier, ask: (Choice) -> Unit,
+                    remove: (Turn) -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var picked by remember { mutableStateOf<Choice?>(null) }
     // nothing picked yet (or what was picked has gone): the look that leads the first row, as the board
@@ -271,7 +281,7 @@ private fun Jukebox(state: State, note: Note?, store: Store, modifier: Modifier,
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 18.dp))
             }
         } else {
-            QueueList(state, gone, Modifier.weight(1f))
+            QueueList(state, gone, note, resets, remove, Modifier.weight(1f))
         }
         Tabs(tab, state.queue.size) { tab = it }
     }
@@ -365,17 +375,67 @@ private fun Tabs(tab: Int, waiting: Int, pick: (Int) -> Unit) {
     }
 }
 
-/** The Queue tab, plain for now: what's on and what's waiting, in order. */
+/** The Queue tab: what's on and what's waiting, in order, and under it what a swipe did or how to do one.
+ *  resets is in each card's key, so a card whose removal the box refused comes back fresh. */
 @Composable
-private fun QueueList(state: State, gone: Int, modifier: Modifier) {
-    LazyColumn(modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Spacer(Modifier.height(8.dp)) }
-        val now = state.now
-        if (now == null && state.queue.isEmpty()) item {
-            Text("Nothing waiting. Pick a look!", color = Dim, fontSize = 15.sp)
+private fun QueueList(state: State, gone: Int, note: Note?, resets: Int, remove: (Turn) -> Unit, modifier: Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { Spacer(Modifier.height(8.dp)) }
+            val now = state.now
+            if (now == null && state.queue.isEmpty()) item {
+                Text("Nothing waiting. Pick a look!", color = Dim, fontSize = 15.sp)
+            }
+            if (now != null) item(key = "now ${now.id} $resets") {
+                Removable(now, state, remove) { TurnCard(now, "${Words.clock(now.secs - gone)} left", true) }
+            }
+            items(state.queue, key = { "${it.id} $resets" }) { t ->
+                Removable(t, state, remove) { TurnCard(t, "in ${Words.clock(t.secs - gone)}", false) }
+            }
         }
-        if (now != null) item { TurnCard(now, "${Words.clock(now.secs - gone)} left", true) }
-        items(state.queue, key = { it.id }) { TurnCard(it, "in ${Words.clock(it.secs - gone)}", false) }
+        Text(note?.text ?: Words.swipeHint(state) ?: "", color = if (note?.bad == true) Bad else Dim, fontSize = 13.sp,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).heightIn(min = 18.dp))
+    }
+}
+
+/** A card that swipes left to remove, past halfway, if this phone may remove it (canRemove); else just the card. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Removable(t: Turn, state: State, remove: (Turn) -> Unit, card: @Composable () -> Unit) {
+    if (!canRemove(t, state)) {
+        card()
+        return
+    }
+    val sent = remember { booleanArrayOf(false) }
+    val swipe = rememberSwipeToDismissBoxState(
+        confirmValueChange = {
+            if (it == SwipeToDismissBoxValue.EndToStart) {
+                if (!sent[0]) remove(t)
+                sent[0] = true
+                true
+            } else false
+        },
+        positionalThreshold = { it * 0.5f })
+    SwipeToDismissBox(swipe, enableDismissFromStartToEnd = false, backgroundContent = {
+        Row(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(RemoveRed).padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            Bin()
+            Text("Remove", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+        }
+    }) { card() }
+}
+
+/** A line-drawn bin, like the looks' icons. */
+@Composable
+private fun Bin() {
+    Canvas(Modifier.size(20.dp)) {
+        val w = size.width
+        val line = Stroke(width = w * 0.1f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawLine(Color.White, Offset(w * 0.12f, w * 0.24f), Offset(w * 0.88f, w * 0.24f), w * 0.1f, StrokeCap.Round)
+        drawLine(Color.White, Offset(w * 0.38f, w * 0.1f), Offset(w * 0.62f, w * 0.1f), w * 0.1f, StrokeCap.Round)
+        drawPath(Path().apply {
+            moveTo(w * 0.22f, w * 0.34f); lineTo(w * 0.28f, w * 0.92f); lineTo(w * 0.72f, w * 0.92f); lineTo(w * 0.78f, w * 0.34f)
+        }, Color.White, style = line)
     }
 }
 

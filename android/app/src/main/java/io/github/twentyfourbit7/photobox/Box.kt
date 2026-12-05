@@ -22,6 +22,13 @@ data class Choice(val look: String?, val person: String?) {
     fun isIn(s: State) = if (look != null) s.rows.any { r -> r.looks.any { it.name == look } } else s.people.any { it.name == person }
 }
 
+/** Who may take a request off the queue, on now or waiting: the admin's phone anyone's, every other phone its own
+ *  (Ben, 5 Dec 2026). The box refuses the rest itself (jukebox.Jukebox.cancel), so this only says which cards swipe. */
+fun canRemove(t: Turn, s: State) = s.admin || t.mine
+
+/** What /app/cancel is sent. The box numbers its requests, and a number sent as text matches none of them. */
+fun cancelBody(t: Turn): JSONObject = JSONObject().put("id", t.id.toLongOrNull() ?: t.id)
+
 /** The words the screens use, here so the tests can read them. */
 object Words {
     fun clock(secs: Int): String = secs.coerceAtLeast(0).let { "%d:%02d".format(it / 60, it % 60) }
@@ -40,6 +47,12 @@ object Words {
         else "Double tap a look to queue it straight away."
 
     fun queueTab(n: Int) = if (n > 0) "Queue ($n)" else "Queue"
+
+    fun removed(t: Turn) = "${t.what} removed."
+
+    /** Under the Queue tab's list, for a phone with something of its own there: nobody finds a swipe by themselves. */
+    fun swipeHint(s: State): String? =
+        if (!s.admin && (s.now?.mine == true || s.queue.any { it.mine })) "Swipe left to remove yours." else null
 
     fun asked(c: Choice, s: State): String {
         val now = s.now

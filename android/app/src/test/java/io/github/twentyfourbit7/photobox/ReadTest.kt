@@ -64,6 +64,30 @@ class ReadTest {
     }
 
     @Test
+    fun theAdminSwipesAwayAnyonesAndEveryoneElseTheirOwn() {
+        val s = Read.state(sample)  // Evie's phone: Dog on now is Max's, Speech Bubble waiting is hers
+        val max = s.now!!
+        val mine = s.queue[0]
+        assertFalse("not hers", canRemove(max, s))
+        assertTrue(canRemove(mine, s))
+        val admin = s.copy(admin = true)
+        assertTrue("the admin's phone removes anyone's", canRemove(max, admin))
+        assertTrue(canRemove(mine, admin))
+        assertEquals("Speech Bubble removed.", Words.removed(mine))
+        assertEquals("Swipe left to remove yours.", Words.swipeHint(s))
+        assertNull("nothing of hers left", Words.swipeHint(s.copy(queue = emptyList())))
+        assertNull("the admin needs no hint", Words.swipeHint(admin))
+    }
+
+    @Test
+    fun aRemovalSendsTheBoxsOwnNumber() {
+        val mine = Read.state(sample).queue[0]
+        val sent = cancelBody(mine).get("id")
+        assertTrue("a number, as the box keeps it, not text: $sent", sent is Long)
+        assertEquals(mine.id.toLong(), sent)
+    }
+
+    @Test
     fun aRefusalSaysWhyInTheBoxsOwnWords() {
         assertEquals("No face for them yet.", Read.error("""{"error": "No face for them yet."}"""))
         assertNull(Read.error("<html>Bad gateway</html>"))

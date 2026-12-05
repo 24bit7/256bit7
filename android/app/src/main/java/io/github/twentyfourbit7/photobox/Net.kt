@@ -63,6 +63,8 @@ object Net {
 
     suspend fun state(store: Store): State = Read.state(call(store.base!!, store.key, "GET", "/app/state"))
 
+    suspend fun cancel(store: Store, t: Turn): State = Read.state(call(store.base!!, store.key, "POST", "/app/cancel", cancelBody(t)))
+
     suspend fun ask(store: Store, c: Choice): State = Read.state(call(store.base!!, store.key, "POST", "/app/ask",
         if (c.person != null) JSONObject().put("person", c.person) else JSONObject().put("look", c.look)))
 }
