@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 import rules as rules_mod
+import session as session_mod
 import settings as settings_mod
 import signin
 import phones
@@ -48,9 +49,11 @@ def when(then, now=None):
     return f"on {then.day} {then:%B %Y}"
 
 
-def status(lib, jar_path, cache_dir, now=None, settings=None):
+def status(lib, jar_path, cache_dir, now=None, settings=None, session_path=None):
     """What the Photos box shows, and the Birthdays and Rules cards' counts and Today line,
-    for the profile the page is showing (`current`), or the everyday one."""
+    for the profile the page is showing (`current`), or the everyday one. Signed in means Amazon
+    still takes the sign-in, not just that the cookies are on disk (Ben, 9 Dec 2026): out_since is
+    when Amazon signed 256bit7 out and the quiet sign-in couldn't get back in (session.py)."""
     photos = lib.count()
     settings = settings_mod.flat(settings or settings_mod.clean({}), (settings or {}).get("current"))
     show_rule = rule_from(settings)
@@ -61,12 +64,15 @@ def status(lib, jar_path, cache_dir, now=None, settings=None):
     today = now.date()
     plan = rules_mod.plan_for(now, birthdays, rule_defs, show_rule)
     plan_count = lib.count(plan.matcher) if plan else 0
+    out = session_mod.out_since(session_path, jar_path) if session_path else None
     return {
         "today": rules_mod.today_line(today, plan, plan_count, show_name, show_count),
         "names": [[n, c] for n, c in lib.people()],
         "rule_counts": [lib.count(rules_mod.Matcher(show_rule, rule=r)) for r in rule_defs],
         "tag_names": [n for n, c in lib.tags()],
-        "signed_in": signed_in(jar_path),
+        "signed_in": signed_in(jar_path) and out is None,
+        "out_since": when(datetime.fromtimestamp(out), now) if out else None,
+        "cached": sum(1 for _ in Path(cache_dir).glob("*.jpg")) if Path(cache_dir).is_dir() else 0,
         "photos": photos,
         "people": len(lib.people()),
         "with_faces": lib.with_faces(),
@@ -113,7 +119,7 @@ class ConfigApi:
                 except Exception as e:
                     self._log(f"learn_me: {e}")
             return {"settings": settings_mod.load(self._p["settings"]),
-                    "status": status(lib, self._p["jar"], self._p["photos"], settings=settings_mod.load(self._p["settings"])),
+                    "status": status(lib, self._p["jar"], self._p["photos"], session_path=self._p.get("session"), settings=settings_mod.load(self._p["settings"])),
                     "voice": self._voice(), "asked": self._asked()}
         finally:
             lib.close()
@@ -179,7 +185,7 @@ class ConfigApi:
         """The Today line for settings not yet saved, as the page edits them."""
         lib = self._lib()
         try:
-            return status(lib, self._p["jar"], self._p["photos"], settings={**settings_mod.clean(values), "current": values.get("current")})
+            return status(lib, self._p["jar"], self._p["photos"], session_path=self._p.get("session"), settings={**settings_mod.clean(values), "current": values.get("current")})
         finally:
             lib.close()
 
@@ -196,7 +202,7 @@ class ConfigApi:
                     def labels(field, label, i, of):
                         self._js(f"progress('tags and people: {i} of {of}')")
                     seen, new, gone = lib.refresh(am, progress=progress, label_progress=labels)
-                self._js(f"refreshed({json.dumps(status(lib, self._p['jar'], self._p['photos'], settings=settings_mod.load(self._p['settings'])))}, "
+                self._js(f"refreshed({json.dumps(status(lib, self._p['jar'], self._p['photos'], session_path=self._p.get('session'), settings=settings_mod.load(self._p['settings'])))}, "
                          f"'{new} new, {gone} gone.')")
             except Exception as e:
                 self._log(f"refresh failed: {e}")

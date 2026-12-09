@@ -94,6 +94,8 @@ class Amazon:
         self.base_params = {"asset": "ALL", "tempLink": "false", "resourceVersion": "V2", "ContentType": "JSON"}
         self.jar_path = Path(jar_path) if jar_path else None
         self.auth_failed = False
+        self.on_rejected = None  # session.opener's: a 401 marks this jar dead, so the next show signs in again
+        self.log = None
         self.sleep = time.sleep  # the tests swap this out
         self.client = httpx.Client(
             follow_redirects=True, timeout=60, cookies=cookies, transport=transport,
@@ -123,6 +125,11 @@ class Amazon:
                 continue
             if r.status_code == 401:
                 self.auth_failed = True
+                if self.on_rejected:
+                    try:
+                        self.on_rejected()
+                    except Exception:
+                        pass
                 raise AuthError("Amazon no longer accepts these cookies. Sign in again.")
             if r.status_code >= 500 or r.status_code == 429:
                 last = AmazonError(f"HTTP {r.status_code} from {url}")
@@ -172,10 +179,18 @@ class Amazon:
 
     def save_cookies(self):
         """Write the jar back so rotated tokens survive to the next run.
-        Not after a sign-in failure: a dead jar must not outrank a fresh .env."""
+        Not after a sign-in failure: a dead jar must not outrank a fresh .env. Nor when Amazon has
+        dropped one of the sign-in cookies (9 Dec 2026: the jar was found without all three on
+        29 Nov, while the sign-in window's browser was still signed in): the jar on disk is kept,
+        and the log says what went."""
         if not self.jar_path or self.auth_failed:
             return
         jar = {c.name: c.value for c in self.client.cookies.jar}
+        missing = [k for k in REQUIRED if not jar.get(k)]
+        if missing:
+            if self.log:
+                self.log(f"Amazon dropped {', '.join(missing)}, so the saved sign-in is kept as it was")
+            return
         self.jar_path.parent.mkdir(parents=True, exist_ok=True)
         self.jar_path.write_text(json.dumps(jar), encoding="utf-8")
 

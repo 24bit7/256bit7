@@ -5,6 +5,7 @@ r"""Stage-one command line, until there's a window.
   py cli.py fetch [n]        pick n photos (default 5) and cache screen-sized copies
   py cli.py groups           what Amazon itself has grouped (people, things, places)
   py cli.py signin           open the Sign In window; saves the cookies when you're in
+  py cli.py renew            the quiet sign-in: the same window out of sight, giving up if Amazon wants you
   py cli.py show             run the screensaver full screen (any input ends it)
   py cli.py show window      the same in a window, for a look while working
   py cli.py show [window] Name   either, as the profile called Name for this show only
@@ -116,6 +117,9 @@ def main(argv):
     cmd = argv[1] if len(argv) > 1 else "stats"
     if cmd == "signin":
         return cmd_signin()
+    if cmd == "renew":
+        import signin
+        return 0 if signin.run(JAR, PROFILE, UA, log_path=SIGNIN_LOG, hidden=True, give_up=__import__('session').GIVE_UP) else 1
     if cmd == "settings":
         return cmd_settings()
     if cmd == "show":

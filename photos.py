@@ -30,7 +30,8 @@ SCENERY = ("sea", "beach", "ocean", "waterfront", "mountain", "hill", "countrysi
 SKIP = "skip"
 PICK_ON_MIN = 4  # photos of someone alone before the kids can pick on them (Ben, 29 Nov 2026: "more than 3")
 LABEL_PAUSE = 0.25  # seconds between the group searches of a refresh
-CAP = 100 * MEGABYTE  # about four hundred screen-sized copies: an hour of show if Amazon is down
+CAP = 1000 * MEGABYTE  # about four thousand screen-sized copies, the whole library in time, so a show
+# Amazon has signed out still has every photo already shown (Ben, 9 Dec 2026; it was a hundred, about 450)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS photos (
     id TEXT PRIMARY KEY,

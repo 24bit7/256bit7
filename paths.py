@@ -58,6 +58,7 @@ LISTEN_PID = CACHE / "listen.pid"  # the listener that's running, so the Voice c
 ASKED = CACHE / "asked.json"  # what Alexa was asked for, for a while (asked.py)
 JUKEBOX = CACHE / "jukebox.json"  # the kids' phones, their queue and rests (jukebox.py); the listener writes it
 PC_KEY = CACHE / "pc_key.txt"  # Settings' key for the listener's /pc calls (adding and removing phones)
+SESSION = CACHE / "session.json"  # when Amazon signed 256bit7 out, and the quiet sign-in's last try (session.py)
 FACES = CACHE / "faces"  # Pick On's faces for the app's cards (faces.py); the show writes, the listener reads
 
 
@@ -66,6 +67,14 @@ def show_command():
     if FROZEN:
         return [sys.executable, "/s"]
     return [sys.executable, str(APP / "cli.py"), "show"]
+
+
+def renew_command():
+    """The quiet sign-in (session.py) in its own process: 256bit7.exe /renew, or cli.py renew."""
+    if FROZEN:
+        return [str(Path(sys.executable).with_name("256bit7.exe")), "/renew"]
+    quiet = Path(sys.executable).with_name("pythonw.exe")
+    return [str(quiet if quiet.exists() else sys.executable), str(APP / "cli.py"), "renew"]
 
 
 def listen_command():
@@ -81,4 +90,4 @@ def config_paths():
     return {"settings": SETTINGS, "db": DB, "photos": PHOTOS, "env": ENV, "jar": JAR, "ua": UA,
             "profile": PROFILE, "signin_log": SIGNIN_LOG, "show_command": show_command(),
             "voice_key": VOICE_KEY, "voice_last": VOICE_LAST, "listen_pid": LISTEN_PID,
-            "listen_command": listen_command(), "asked": ASKED, "pc_key": PC_KEY}
+            "listen_command": listen_command(), "asked": ASKED, "pc_key": PC_KEY, "session": SESSION}

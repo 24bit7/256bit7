@@ -20,6 +20,8 @@ def mode(argv):
         return "show"
     if arg == "listen":
         return "listen"
+    if arg == "renew":
+        return "renew"
     if arg.startswith("p"):
         return "preview"
     return "config"
@@ -97,10 +99,20 @@ def main(argv):
             if not first_show() and not rest:
                 log("a show is on already, so Windows' screensaver steps aside")
                 return 0
+            import session
             import settings
             import show
             from cli import amazon
-            show.run(settings.load(paths.SETTINGS), paths.DB, paths.PHOTOS, amazon, log=log, **with_asked(show_args(rest)))
+            kept = session.opener(amazon, lambda: session.renew(paths.renew_command()), paths.SESSION, paths.JAR, log=log)
+            show.run(settings.load(paths.SETTINGS), paths.DB, paths.PHOTOS, kept, log=log, **with_asked(show_args(rest)))
+        elif m == "renew":  # the quiet sign-in (session.py): 0 if Amazon handed over a signed-in jar
+            import session
+            import signin
+            ok = signin.run(paths.JAR, paths.PROFILE, paths.UA, log_path=paths.SIGNIN_LOG, hidden=True,
+                            give_up=session.GIVE_UP)
+            log("signed in again out of sight" if ok else
+                "the quiet sign-in didn't get back in: Amazon wants Sign In and Refresh in Settings")
+            return 0 if ok else 1
         elif m == "listen":
             import listen
             return listen.run(log=listen.file_log(paths.LISTEN_LOG))

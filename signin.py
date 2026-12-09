@@ -45,7 +45,8 @@ def save_jar(cookies, jar_path, user_agent=None, ua_path=None):
         Path(ua_path).write_text(user_agent, encoding="utf-8")
 
 
-def open_window(jar_path, ua_path=None, title="Sign In to Amazon Photos", log_path=None, every=2.0, on_done=None):
+def open_window(jar_path, ua_path=None, title="Sign In to Amazon Photos", log_path=None, every=2.0, on_done=None,
+                hidden=False, give_up=None):
     """Create the window and the thread that watches its cookies. Works before
     webview.start() and from inside a running loop (the settings window's Sign In).
     on_done(saved) is called when the window closes, from the watching thread.
@@ -55,6 +56,9 @@ def open_window(jar_path, ua_path=None, title="Sign In to Amazon Photos", log_pa
     every couple of seconds, wherever the browser is, and saves as soon as the
     sign-in cookies are there. A log of what it saw (cookie names and page, never
     values) goes to log_path.
+
+    hidden and give_up are the quiet sign-in's (session.py): the window never shows, and after
+    give_up seconds without the sign-in cookies it closes, since Amazon wants a person.
     """
     import threading
     import time
@@ -71,8 +75,9 @@ def open_window(jar_path, ua_path=None, title="Sign In to Amazon Photos", log_pa
             except ValueError:  # closed: the window has gone and the thread is winding down
                 pass
 
-    window = webview.create_window(title, PHOTOS_URL, width=1100, height=820)
+    window = webview.create_window(title, PHOTOS_URL, width=1100, height=820, hidden=hidden)
     state = {"saved": False, "stop": False}
+    started = time.monotonic()
 
     def check():
         cookies = cookie_dict(window.get_cookies())
@@ -97,6 +102,13 @@ def open_window(jar_path, ua_path=None, title="Sign In to Amazon Photos", log_pa
                 check()
             except Exception as e:
                 note(f"check failed: {type(e).__name__}: {e}")
+            if give_up and not state["saved"] and time.monotonic() - started > give_up:
+                note("gave up: Amazon wants a person to sign in")
+                try:
+                    window.destroy()
+                except Exception:
+                    pass
+                break
         if log:
             log.close()
         if on_done:
@@ -108,17 +120,18 @@ def open_window(jar_path, ua_path=None, title="Sign In to Amazon Photos", log_pa
 
     window.events.closed += on_closed
     threading.Thread(target=poll, daemon=True).start()
-    note("window opening")
-    window.state = state
+    note("window opening, out of sight" if hidden else "window opening")
+    window.signin_state = state  # not .state: pywebview's Window has its own, and refuses a dict (9 Dec 2026)
     return window
 
 
-def run(jar_path, profile_dir, ua_path=None, title="Sign In to Amazon Photos", log_path=None, every=2.0):
+def run(jar_path, profile_dir, ua_path=None, title="Sign In to Amazon Photos", log_path=None, every=2.0,
+        hidden=False, give_up=None):
     """Open the window on its own and wait. Returns True if a signed-in jar was saved."""
     import webview
 
     Path(profile_dir).mkdir(parents=True, exist_ok=True)
-    window = open_window(jar_path, ua_path, title, log_path, every)
+    window = open_window(jar_path, ua_path, title, log_path, every, hidden=hidden, give_up=give_up)
     webview.start(private_mode=False, storage_path=str(profile_dir))
-    window.state["stop"] = True
-    return window.state["saved"]
+    window.signin_state["stop"] = True
+    return window.signin_state["saved"]

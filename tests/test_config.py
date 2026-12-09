@@ -35,7 +35,7 @@ def test_status_counts_the_library(tmp_path):
     assert st["photos"] == 2 and st["people"] == 1 and st["tags"] == 2 and st["with_faces"] == 1
     assert st["with_scenery"] == 2  # plant is scenery, so the food photo with a plant in it counts
     assert st["refreshed"].startswith("today at")
-    assert st["signed_in"] is False and st["cache_mb"] == 0 and st["cap_mb"] == 100
+    assert st["signed_in"] is False and st["cache_mb"] == 0 and st["cap_mb"] == 1000
     assert st["owners"] == [{"id": "AOWNER1", "count": 2, "me": True}]
     assert st["names"] == [["Evie", 1]] and len(st["rule_counts"]) == 6 and st["today"].startswith("Today, ")
     assert "plant" in st["tag_names"]

@@ -181,9 +181,9 @@ def test_rule_people_and_tags_match_any_case_insensitively(lib):
     assert lib.count(Rule(span=((6, 1), (6, 1)), people=("Evie",))) == 1
 
 
-def test_default_cap_is_a_rolling_hundred_megabytes(tmp_path):
+def test_default_cap_is_a_rolling_gigabyte(tmp_path):
     lib = Library(tmp_path / "db", tmp_path / "photos")
-    assert lib.cap_bytes == 100_000_000
+    assert lib.cap_bytes == 1_000_000_000, "the whole library in time (Ben, 9 Dec 2026; it was a hundred megabytes)"
     lib.close()
 
 

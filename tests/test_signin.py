@@ -43,3 +43,40 @@ def test_saved_jar_is_what_amazon_loads(tmp_path):
     am = Amazon.from_files(tmp_path / ".env", jar, ua_path=ua)
     assert am.client.headers["user-agent"] == "Mozilla/5.0 Edge"
     assert am.client.headers["x-amzn-sessionid"] == "1"
+
+
+def test_the_window_keeps_its_watch_where_pywebview_lets_it(monkeypatch, tmp_path):
+    """9 Dec 2026: the window was given .state, which pywebview's Window has as its own property and
+    refuses a dict for, so `py cli.py signin` and the quiet sign-in failed before the window opened."""
+    import sys
+    import types
+
+    class Window:
+        def __init__(self):
+            self.events = types.SimpleNamespace(closed=_Hook())
+            self.hidden = None
+
+        @property
+        def state(self):
+            return None
+
+        @state.setter
+        def state(self, value):
+            raise TypeError("State must be an instance of State class")
+
+    class _Hook:
+        def __iadd__(self, f):
+            return self
+
+    made = []
+
+    def create_window(title, url, width=0, height=0, hidden=False):
+        w = Window()
+        w.hidden = hidden
+        made.append(w)
+        return w
+    monkeypatch.setitem(sys.modules, "webview", types.SimpleNamespace(create_window=create_window))
+    import signin
+    w = signin.open_window(tmp_path / "jar.json", every=60, hidden=True, give_up=5)
+    w.signin_state["stop"] = True
+    assert w is made[0] and w.hidden is True and w.signin_state["saved"] is False

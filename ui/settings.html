@@ -66,6 +66,7 @@
   .btns .left { margin-right: auto; }
   .status { color: var(--dim); font-size: 12px; }
   .status b { color: var(--text); font-weight: 500; }
+  .status .warn { color: var(--accent); font-weight: 500; }  /* Amazon signed 256bit7 out (9 Dec 2026) */
   .rule .when { min-width: 150px; }
   .rule .arrow { color: var(--dim); }
   .add { color: var(--stage3); }
@@ -202,7 +203,7 @@
 
     <h2>Photos</h2>
     <div class="card">
-      <div class="row"><span class="lbl" id="acct">Signed in to Amazon Photos<small class="status" id="acctStatus"><b>3,696 photos</b>, 11 people, 85 tags. Refreshed today at 18:00; refreshes once a day on its own.</small></span><button class="btn" id="refreshBtn">Refresh Now</button><button class="btn" id="signBtn">Sign Out</button></div>
+      <div class="row"><span class="lbl" id="acct">Signed in to Amazon Photos<small class="status" id="acctStatus"><b>3,696 photos</b>, 11 people, 85 tags. Refreshed today at 18:00, and once a day on its own while Amazon keeps 256bit7 signed in.</small></span><button class="btn" id="refreshBtn">Sign In and Refresh</button><button class="btn" id="signBtn">Sign Out</button></div>
       <div class="row"><span class="lbl">Show<small id="showNote">People means photos Amazon found a face in. Scenery adds sea, mountains, sunsets and the like with nobody in them. Plates and paperwork stay out of both.</small></span>
         <span class="seg" id="show"><button data-show="everything" class="on">Everything</button><button data-show="people">People</button><button data-show="people_and_scenery">People and scenery</button></span></div>
       <div class="row"><span class="lbl">Screen-sized copies<small class="status" id="cacheStatus"><b>41 MB</b> on this PC, kept under 100 MB. Nothing else is downloaded.</small></span></div>
@@ -497,19 +498,25 @@ function todayLine() {
 }
 function showStatus(st) {
   state = st;
+  // One button whatever the state (Ben, 9 Dec 2026: a refresh never works once Amazon drops the sign-in):
+  // Sign In and Refresh opens Amazon's sign-in, which closes by itself in seconds if Amazon still knows the
+  // PC, then refreshes. Sign Out is there only while signed in.
+  $('#refreshBtn').disabled = false;
+  $('#signBtn').style.display = st.signed_in ? '' : 'none';
   if (st.signed_in) {
     $('#acct').firstChild.textContent = 'Signed in to Amazon Photos';
-    $('#acctStatus').innerHTML = `<b>${fmt(st.photos)} photos</b>, ${st.people} people, ${st.tags} tags.${st.skipped ? ` ${fmt(st.skipped)} skipped for faces named Skip.` : ''} Refreshed ${st.refreshed}; refreshes once a day on its own.`;
+    $('#acctStatus').innerHTML = `<b>${fmt(st.photos)} photos</b>, ${st.people} people, ${st.tags} tags.${st.skipped ? ` ${fmt(st.skipped)} skipped for faces named Skip.` : ''} Refreshed ${st.refreshed}, and once a day on its own while Amazon keeps 256bit7 signed in.`;
     $('#signBtn').textContent = 'Sign Out';
-    $('#refreshBtn').disabled = false;
-    if (st.with_faces) $('#showNote').textContent = `People: ${fmt(st.with_faces)} of your ${fmt(st.photos)} photos have someone in them. People and scenery: ${fmt(st.with_scenery)}, adding sea, mountains, sunsets and the like with nobody in them. Plates and paperwork stay out of both.`;
+  } else if (st.out_since) {
+    $('#acct').firstChild.textContent = 'Signed out by Amazon';
+    $('#acctStatus').innerHTML = `<span class="warn">Amazon signed 256bit7 out ${st.out_since}.</span> The show is using the ${fmt(st.cached)} photos kept on this PC until you press Sign In and Refresh.`;
   } else {
     $('#acct').firstChild.textContent = 'Not signed in to Amazon Photos';
     $('#acctStatus').innerHTML = st.photos ? `<b>${fmt(st.photos)} photos</b> in the index from last time; nothing new until you sign in.` : 'Sign in and 256bit7 will index your photos.';
-    $('#signBtn').textContent = 'Sign In';
-    $('#refreshBtn').disabled = true;
   }
-  $('#cacheStatus').innerHTML = `<b>${st.cache_mb} MB</b> on this PC, kept under ${st.cap_mb} MB. Nothing else is downloaded.`;
+  if (st.with_faces) $('#showNote').textContent = `People: ${fmt(st.with_faces)} of your ${fmt(st.photos)} photos have someone in them. People and scenery: ${fmt(st.with_scenery)}, adding sea, mountains, sunsets and the like with nobody in them. Plates and paperwork stay out of both.`;
+  const cap = st.cap_mb >= 1000 ? `${fmt(st.cap_mb / 1000)} GB` : `${st.cap_mb} MB`;
+  $('#cacheStatus').innerHTML = `<b>${fmt(st.cache_mb)} MB</b> on this PC, kept under ${cap}. Nothing else is downloaded.`;
 }
 
 // called from Python
@@ -523,7 +530,7 @@ async function signedIn(saved) {
   msg.textContent = saved ? 'Signed in.' : 'The sign-in window closed before you were signed in.';
   const r = await pywebview.api.load();
   showStatus(r.status);
-  if (saved) { msg.textContent = 'Signed in. Indexing your photos.'; $('#refreshBtn').disabled = true; pywebview.api.refresh(); }
+  if (saved) { msg.textContent = 'Signed in. Refreshing.'; $('#refreshBtn').disabled = true; pywebview.api.refresh(); }
 }
 
 // Text size: Ctrl and the wheel, or Ctrl and plus, minus or nought; 80% to start (Ben, 27 Nov 2026)
@@ -667,11 +674,8 @@ async function startLive() {
   fillBirthdays(r.settings); fillRules(); $('#today').textContent = r.status.today || '';
   wireVoice(r.voice); showAsked(r.asked); wirePhones();
   document.querySelectorAll('#show button').forEach(b => b.addEventListener('click', todayLine));
-  $('#refreshBtn').onclick = () => { $('#refreshBtn').disabled = true; msg.textContent = 'Refreshing.'; pywebview.api.refresh(); };
-  $('#signBtn').onclick = async () => {
-    if (state && state.signed_in) { await pywebview.api.sign_out(); showStatus((await pywebview.api.load()).status); msg.textContent = 'Signed out.'; }
-    else { msg.textContent = 'Sign in in the window that opened.'; pywebview.api.sign_in(); }
-  };
+  $('#refreshBtn').onclick = () => { $('#refreshBtn').disabled = true; msg.textContent = 'Checking with Amazon. If it asks, sign in in the window that opened.'; pywebview.api.sign_in(); };
+  $('#signBtn').onclick = async () => { await pywebview.api.sign_out(); showStatus((await pywebview.api.load()).status); msg.textContent = 'Signed out.'; };
   $('#previewBtn').onclick = async () => { await pywebview.api.save(values()); pywebview.api.preview(current); };
   $('#cancelBtn').onclick = () => pywebview.api.close();
   $('#okBtn').onclick = async () => { if (voiceChanged()) await pywebview.api.voice(voiceOn); await pywebview.api.save(values()); pywebview.api.close(); };
