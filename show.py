@@ -268,6 +268,8 @@ class Feeder:
                 item["silly"] = True
                 if plan.halloween:  # Zombie and Demon (rules.RuleDef.halloween)
                     item["halloween"] = True
+            if plan and plan.border:  # on every photo while the rule runs, its own or mixed in (ui/effects.html drawBorder)
+                item["border"] = plan.border
             if look or person:
                 item = stamp(item, look, person)
             today = self.lib._now().date()
@@ -514,7 +516,8 @@ def voice_plan(settings, show_rule=None, who=(), rule_name=None):
     if rule_name:
         for r in settings_mod.plan_pieces(settings)[1]:
             if r.name.lower() == rule_name.strip().lower():
-                return rules_mod.Plan(r.name, rules_mod.Matcher(show_rule, rule=replace(r, hours=None)), False, silly=r.silly, halloween=r.halloween())
+                return rules_mod.Plan(r.name, rules_mod.Matcher(show_rule, rule=replace(r, hours=None)), False, silly=r.silly,
+                                      halloween=r.halloween(), border=r.border)
     return None
 
 

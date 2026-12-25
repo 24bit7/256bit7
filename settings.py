@@ -26,6 +26,8 @@ The weather and the news (Ben, 25 Dec 2026), both on by default. The town, the p
 found for it and the units are shared, one house, one town; `units` "" means from the town's
 country. Per profile: `weather`, `weather_days` (highs, or highs and lows), `rain_chart`,
 `weather_at` (left and right sit beside the photo, top and bottom over it), `news` and `news_at`.
+`borders` (Ben, 25 Dec 2026, off by default, per profile) draws a rule's or a birthday's border
+round the screen (rules.BORDERS).
 The show and the Today line work on one profile at a time, flattened (`flat`).
 """
 import json
@@ -39,7 +41,7 @@ FLAT_DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption
             "source": False, "sources": {}, "on_this_day": False, "otd_every": 7, "otd_linger": 15,
             "birthdays": {}, "text_size": 0.8, "rules": [rules_mod.rule_to_dict(r) for r in rules_mod.DEFAULT_RULES],
             "weather": True, "weather_days": "highs", "rain_chart": True, "weather_at": "right",
-            "news": True, "news_at": "bottom", "town": "", "place": None, "units": ""}
+            "news": True, "news_at": "bottom", "borders": False, "town": "", "place": None, "units": ""}
 SHOW_NAMES = {"everything": "Everything", "people": "People", "people_and_scenery": "People and scenery"}
 HOLD_MIN, HOLD_MAX = 3, 120
 EVERY_MIN, EVERY_MAX = 2, 100
@@ -119,7 +121,7 @@ def clean_flat(raw):
             s["hold"] = int(raw.get("hold", s["hold"]))
         except (TypeError, ValueError):
             pass
-        for k in ("backdrop", "caption", "source", "on_this_day", "weather", "rain_chart", "news"):
+        for k in ("backdrop", "caption", "source", "on_this_day", "weather", "rain_chart", "news", "borders"):
             if k in raw:
                 s[k] = bool(raw[k])
         for k in ("otd_every", "otd_linger"):

@@ -12,6 +12,11 @@ Profiles (Ben, 27 Nov 2026) brought Every day as a kind, hours ("only from 00:00
 to 01:00", which may run past midnight: then the small hours count as the day
 before), and `silly`, stored for Silly Faces in stage three. Every day ignores
 the taken tick, since every photo was taken on some day.
+
+Borders (Ben, 25 Dec 2026): a rule may name a border drawn round the screen on its days
+(`border`, one of BORDERS, "" for none); a birthday always gets the birthday one. Only drawn
+while the Borders setting is on. A rule saved before borders, with no `border` key, takes the
+pre-built rule's of the same name, so Christmas gets its lights without a trip to Settings.
 """
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -20,6 +25,8 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
           "September", "October", "November", "December")
 WEEK_EITHER_SIDE = 3
 MIXED_EVERY = 3  # a Mixed in rule takes every third photo
+BORDERS = ("christmas", "halloween", "fireworks", "easter")  # a rule's; "birthday" is a birthday's own
+BIRTHDAY_BORDER = "birthday"
 
 
 def easter(year):
@@ -96,6 +103,7 @@ class RuleDef:
     mixed: bool = True
     hours: tuple = None  # ("00:00", "01:00"), or None for all day
     silly: bool = False  # Silly Faces: only photos with faces in, and every face gets a look
+    border: str = ""  # drawn round the screen on its days, one of BORDERS, "" for none
 
     def day_of(self, now):
         """The day whose rule this moment counts under, or None when it's outside the hours.
@@ -153,13 +161,13 @@ class RuleDef:
 
 
 DEFAULT_RULES = (
-    RuleDef("Christmas", "dates", (12, 20), (12, 27), True, "anyone", ("tree",), True),
+    RuleDef("Christmas", "dates", (12, 20), (12, 27), True, "anyone", ("tree",), True, border="christmas"),
     # any photo with a face in, on the day, as a zombie or a demon (Ben, 28 Nov 2026). Above Halloween,
     # since the first rule that applies wins and Halloween's days take in the 31st.
-    RuleDef("Halloween Faces", "dates", (10, 31), (10, 31), False, "anyone", (), False, None, True),
-    RuleDef("Halloween", "dates", (10, 29), (11, 1), True, "anyone", (), True),
-    RuleDef("Guy Fawkes Night", "dates", (11, 5), (11, 5), True, "anyone", ("fireworks",), True),
-    RuleDef("Easter weekend", "easter", (1, 1), (1, 1), True, "everything", (), True),
+    RuleDef("Halloween Faces", "dates", (10, 31), (10, 31), False, "anyone", (), False, None, True, "halloween"),
+    RuleDef("Halloween", "dates", (10, 29), (11, 1), True, "anyone", (), True, border="halloween"),
+    RuleDef("Guy Fawkes Night", "dates", (11, 5), (11, 5), True, "anyone", ("fireworks",), True, border="fireworks"),
+    RuleDef("Easter weekend", "easter", (1, 1), (1, 1), True, "everything", (), True, border="easter"),
     # any photo with a face in, on the day, every one silly (Ben, 27 Nov 2026; added to existing files once, settings.SEEDED)
     RuleDef("April Fools", "dates", (4, 1), (4, 1), False, "anyone", (), False, None, True),
 )
@@ -168,7 +176,15 @@ DEFAULT_RULES = (
 def rule_to_dict(r):
     return {"name": r.name, "kind": r.kind, "start": list(r.start), "end": list(r.end), "taken": r.taken,
             "who": r.who if isinstance(r.who, str) else list(r.who), "tags": list(r.tags), "mixed": r.mixed,
-            "hours": list(r.hours) if r.hours else None, "silly": r.silly}
+            "hours": list(r.hours) if r.hours else None, "silly": r.silly, "border": r.border}
+
+
+def border_from(d, name):
+    """A rule's border: as saved if it's one we draw, the pre-built rule's of that name when the
+    rule was saved before borders (no key), else none."""
+    if "border" in d:
+        return d["border"] if d["border"] in BORDERS else ""
+    return next((r.border for r in DEFAULT_RULES if r.name.lower() == name.lower()), "")
 
 
 def rule_from_dict(d):
@@ -183,9 +199,10 @@ def rule_from_dict(d):
         end = (int(d.get("end", start)[0]), int(d.get("end", start)[1]))
         if not (1 <= start[0] <= 12 and 1 <= start[1] <= 31 and 1 <= end[0] <= 12 and 1 <= end[1] <= 31):
             return None
-        return RuleDef(str(d.get("name", "Rule")).strip() or "Rule", kind, start, end, bool(d.get("taken", True)),
+        name = str(d.get("name", "Rule")).strip() or "Rule"
+        return RuleDef(name, kind, start, end, bool(d.get("taken", True)),
                        who, tuple(str(t) for t in d.get("tags", []) if str(t).strip()), bool(d.get("mixed", True)),
-                       hours_from(d.get("hours")), bool(d.get("silly", False)))
+                       hours_from(d.get("hours")), bool(d.get("silly", False)), border_from(d, name))
     except (TypeError, ValueError, IndexError, AttributeError):
         return None
 
@@ -237,6 +254,7 @@ class Plan:
     names: tuple = ()
     silly: bool = False  # the rule has Silly Faces ticked: every face in every photo gets a look
     halloween: bool = False  # and its days take in 31 October, so the looks are Zombie and Demon
+    border: str = ""  # round the screen while it applies: the rule's, or BIRTHDAY_BORDER
 
 
 def plan_for(now, birthdays, rules, show=None):
@@ -246,11 +264,11 @@ def plan_for(now, birthdays, rules, show=None):
     names = tuple(b.name for b in birthdays if b.applies(today))
     if names:
         return Plan(" and ".join(names) + ("'s birthday" if len(names) == 1 else "'s birthdays"),
-                    Matcher(show, people=names), False, names)
+                    Matcher(show, people=names), False, names, border=BIRTHDAY_BORDER)
     for r in rules:
         if r.applies(now):
             return Plan(r.name + (f" until {r.hours[1]}" if r.hours and isinstance(now, datetime) else ""),
-                        Matcher(show, rule=r), r.mixed, silly=r.silly, halloween=r.halloween())
+                        Matcher(show, rule=r), r.mixed, silly=r.silly, halloween=r.halloween(), border=r.border)
     return None
 
 

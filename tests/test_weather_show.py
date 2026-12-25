@@ -152,7 +152,7 @@ SHOW_API = """<script>
 window.calls = { quit: 0 };
 window.pywebview = { api: {
   settings: async () => (__SETTINGS__),
-  next: async () => ({ src: '__PHOTO__', id: 'p' + Math.random(), taken: null, people: [] }),
+  next: async () => ({ src: '__PHOTO__', id: 'p' + Math.random(), taken: null, people: [], ...(__ITEM__) }),
   weather: async () => (__WEATHER__),
   news: async () => ({ source: 'BBC News', headlines: ['First story', 'Second story', 'Third story'] }),
   showing: async () => true, turn: async () => null,
@@ -162,14 +162,14 @@ addEventListener('load', () => dispatchEvent(new Event('pywebviewready')));
 </script>"""
 
 
-def show_page(tmp_path, photo_size, **settings):
+def show_page(tmp_path, photo_size, item=None, **settings):
     import edge
     if not edge.available():
         pytest.skip("needs Microsoft Edge")
     from PIL import Image
     Image.new("RGB", photo_size, (40, 90, 160)).save(tmp_path / "photo.jpg")
     s = {**clean_flat({}), "effects": ["fade"], "hold": 30, "caption": False, "place": HOVE, **settings}
-    fake = (SHOW_API.replace("__SETTINGS__", json.dumps(s)).replace("__PHOTO__", (tmp_path / "photo.jpg").as_uri())
+    fake = (SHOW_API.replace("__SETTINGS__", json.dumps(s)).replace("__PHOTO__", (tmp_path / "photo.jpg").as_uri()).replace("__ITEM__", json.dumps(item or {}))
             .replace("__WEATHER__", json.dumps(weather.shape(forecast(chance={13: 70, 14: 85}), "celsius", NOON))))
     page = (UI / "effects.html").read_text(encoding="utf-8")
     (tmp_path / "show.html").write_text(page.replace("<head>", f'<head><base href="{UI.as_uri()}/">' + fake, 1), encoding="utf-8")
@@ -259,5 +259,32 @@ def test_no_weather_to_hand_shows_none(tmp_path):
         assert not p.eval(ON % "weather")
         p.eval("out.settings.weather = false; out.weather = {}; drawWeather()")
         assert not p.eval(ON % "weather")
+    finally:
+        p.close()
+
+
+LONG = ("Watch: Royals attend Christmas Day church service at Sandringham as crowds gather in the cold "
+        "to wish the family a happy Christmas and the King reads his message")
+
+
+def test_a_headline_types_itself_out_and_a_long_one_wraps_whole(tmp_path):
+    # Ben, 25 Dec 2026: "the news headlines don't have the type-out effect, and cut-off before they finish"
+    p = show_page(tmp_path, (400, 300))
+    try:
+        feed = json.dumps({"source": "BBC News", "headlines": [LONG]})
+        p.eval(f"pywebview.api.news = async () => ({feed}); out.news = {feed}; out.headline = -1; nextHeadline(); true")
+        p.eval("new Promise(r => setTimeout(r, 600))")
+        part = p.eval("newsBox.querySelector('.done').textContent")
+        assert 0 < len(part) < len(LONG) and LONG.startswith(part), "typing, part way"
+        assert p.eval("newsBox.classList.contains('typing')")
+        assert p.eval("getComputedStyle(newsBox.querySelector('.rest')).color") == "rgba(0, 0, 0, 0)", "the rest laid out, unseen"
+        p.wait_for("!newsBox.classList.contains('typing')", 10)
+        assert p.eval("newsBox.querySelector('.done').textContent") == LONG
+        box = p.eval("(() => { const r = newsBox.getBoundingClientRect(); return [r.left, r.right, r.height, newsBox.scrollWidth <= newsBox.clientWidth]; })()")
+        assert box[0] >= 320 and box[1] <= 1600, "clear of the weather's column"
+        assert 50 < box[2] < 70 and box[3], "two whole lines, nothing cut off"
+        # the minute's fresh feed brings the same headline: not typed again
+        p.eval("showHeadline(); true")
+        assert not p.eval("newsBox.classList.contains('typing')")
     finally:
         p.close()

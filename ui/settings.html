@@ -190,6 +190,7 @@
       <div id="newsSub" class="sub on">
         <div class="row"><span class="lbl">Where</span><span class="seg" id="newsAt"><button data-at="top">Top</button><button data-at="bottom" class="on">Bottom</button></span></div>
       </div>
+      <div class="row pick" data-switch="borders"><span class="tick">✓</span><span class="lbl">Borders<small>Round the screen on a rule's days and on birthdays: lights at Christmas, cobwebs at Halloween, fireworks on Guy Fawkes Night, eggs at Easter, bunting and balloons on a birthday. Each rule picks its own under Rules.</small></span></div>
       <div class="row pick" data-switch="source"><span class="tick">✓</span><span class="lbl">Source<small>Whose account the photo came from, before the date: "Jo: 25 December 2023". Name them below.</small></span></div>
       <div id="sources" class="sub"></div>
     </div>
@@ -380,7 +381,7 @@ function flatValues() {
            otd_linger: Number($('#otdLinger').value) || 15, birthdays: birthdaysValue(), rules: rulesValue(), text_size: textSize,
            weather: isOn($('[data-switch=weather]')), weather_days: segValue('#weatherDays', 'days'),
            rain_chart: isOn($('[data-switch=rain_chart]')), weather_at: segValue('#weatherAt', 'at'),
-           news: isOn($('[data-switch=news]')), news_at: segValue('#newsAt', 'at'),
+           news: isOn($('[data-switch=news]')), news_at: segValue('#newsAt', 'at'), borders: isOn($('[data-switch=borders]')),
            town: $('#town').value.trim(), place: town.place, units: town.units };
 }
 
@@ -398,6 +399,7 @@ function fill(settings) {
   setOn($('[data-switch=weather]'), settings.weather !== false);
   setOn($('[data-switch=rain_chart]'), settings.rain_chart !== false);
   setOn($('[data-switch=news]'), settings.news !== false);
+  setOn($('[data-switch=borders]'), !!settings.borders);
   setSeg('#weatherDays', 'days', settings.weather_days || 'highs');
   setSeg('#weatherAt', 'at', settings.weather_at || 'right');
   setSeg('#newsAt', 'at', settings.news_at || 'bottom');
@@ -499,6 +501,7 @@ function ruleRow(r, i) {
     <div class="line"><span class="k"></span><span class="tick taken${r.taken ? ' on' : ''}">✓</span> <span>taken in those days of any year</span>
       </div>
     <div class="line"><span class="k"></span><span class="seg"><button data-mixed="0" class="${r.mixed ? '' : 'on'}">Only these</button><button data-mixed="1" class="${r.mixed ? 'on' : ''}">Mixed in, one in three</button></span></div>
+    <div class="line"><span class="k">Border</span><select class="border">${BORDER_NAMES.map(([v, n]) => `<option value="${v}"${(r.border || '') === v ? ' selected' : ''}>${n}</option>`).join('')}</select><small class="status">round the screen on its days, when Borders is ticked</small></div>
     <div class="line"><span class="k">Faces</span><span class="tick silly${r.silly ? ' on' : ''}">✓</span> <span>Silly Faces</span><small class="status">a sticker, a face swap or a funny face on everyone in the photo. Only photos with faces in.</small></div>
     </div>`;
   d.classList.toggle('open', openRules.has(i));
@@ -507,6 +510,7 @@ function ruleRow(r, i) {
   sync();
   d.querySelector('.kind').onchange = () => { sync(); todayLine(); };
   d.querySelector('.who').onchange = () => { sync(); todayLine(); };
+  d.querySelector('.border').onchange = sync;
   d.querySelectorAll('.chip').forEach(c => c.onclick = () => { c.classList.toggle('on'); todayLine(); });
   d.querySelector('.taken').onclick = () => { d.querySelector('.taken').classList.toggle('on'); todayLine(); };
   for (const k of ['.hrs', '.silly']) d.querySelector(k).onclick = () => { d.querySelector(k).classList.toggle('on'); sync(); todayLine(); };
@@ -518,6 +522,7 @@ function ruleRow(r, i) {
 }
 let openRules = new Set();  // which rules are unfolded; closed on opening the page, a new one opens
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const BORDER_NAMES = [['', 'None'], ['christmas', 'Christmas'], ['halloween', 'Halloween'], ['fireworks', 'Fireworks'], ['easter', 'Easter']];  // rules.BORDERS
 function ruleSummary(d) {
   const parts = [];
   if (d.querySelector('.kind').value === 'easter') parts.push('Easter weekend');
@@ -534,6 +539,8 @@ function ruleSummary(d) {
   if (d.querySelector('.hrs').classList.contains('on')) parts.splice(1, 0, d.querySelector('.hf').value + ' to ' + d.querySelector('.ht').value);
   parts.push(d.querySelector('.seg button.on').dataset.mixed === '1' ? 'mixed in' : 'only');
   if (d.querySelector('.silly').classList.contains('on')) parts.push('silly faces');
+  const b = d.querySelector('.border').value;
+  if (b) parts.push(BORDER_NAMES.find(([v]) => v === b)[1].toLowerCase() + ' border');
   return parts.join(' · ');
 }
 function fillRules() {
@@ -553,10 +560,10 @@ function rulesValue() {
       tags: d.querySelector('.tags').value.split(',').map(t => t.trim()).filter(Boolean),
       mixed: d.querySelector('.seg button.on').dataset.mixed === '1',
       hours: d.querySelector('.hrs').classList.contains('on') ? [d.querySelector('.hf').value, d.querySelector('.ht').value] : null,
-      silly: d.querySelector('.silly').classList.contains('on') };
+      silly: d.querySelector('.silly').classList.contains('on'), border: d.querySelector('.border').value };
   });
 }
-$('#addRule').onclick = () => { rulesData = rulesValue(); openRules.add(rulesData.length); rulesData.push({ name: 'New rule', kind: 'dates', start: [1, 1], end: [1, 1], taken: true, who: 'anyone', tags: [], mixed: true, hours: null, silly: false }); ruleCounts = []; fillRules(); todayLine(); };
+$('#addRule').onclick = () => { rulesData = rulesValue(); openRules.add(rulesData.length); rulesData.push({ name: 'New rule', kind: 'dates', start: [1, 1], end: [1, 1], taken: true, who: 'anyone', tags: [], mixed: true, hours: null, silly: false, border: '' }); ruleCounts = []; fillRules(); todayLine(); };
 let todayTimer;
 function todayLine() {
   if (!window.pywebview) return;

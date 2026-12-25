@@ -162,9 +162,23 @@
   #weather.strip .day > span:first-child { font-size: 16px; }
   #weather.strip .day svg { width: 38px; height: 38px; margin: 6px 0; }
   #weather.strip h3.five { display: none; }
-  #news { left: 50%; transform: translateX(-50%); max-width: calc(100vw - 640px); white-space: nowrap; overflow: hidden;
-    text-overflow: ellipsis; font-size: 22px; letter-spacing: .01em; bottom: 26px; }
+  /* The headline types itself out (Ben, 25 Dec 2026). The whole of it is laid out from the start, the
+     untyped part see-through, so the lines don't shift as it types; a long one takes a second line. */
+  #news { left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 640px); text-align: center;
+    line-height: 1.3; font-size: 22px; letter-spacing: .01em; bottom: 26px; }
+  #news .rest { color: transparent; text-shadow: none; }
+  #news.typing .rest { border-left: 2px solid #fff; margin-left: -2px; animation: caret 900ms steps(1) infinite; }
+  @keyframes caret { 50% { border-left-color: transparent; } }
   #news .src { font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: .75; margin-right: 12px; }
+  /* Borders (Ben, 25 Dec 2026): round the whole screen on a rule's days or a birthday, under the
+     weather and the news, while the Borders setting is on. The date and the headline step inside. */
+  #frame { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1200ms ease; }
+  #frame.on { opacity: 1; }
+  #frame svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #frame .tw { animation: twinkle 3.6s ease-in-out infinite; will-change: opacity; }
+  @keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+  .framed #caption { left: calc(var(--band) + 44px); bottom: calc(var(--band) + 18px); }
+  .framed #weather.strip.bottom { bottom: calc(var(--band) + 16px); } .framed #weather.strip.top { top: calc(var(--band) + 16px); }
   .live { cursor: none; }
   .live #bar, .live #help { display: none !important; }
 </style>
@@ -173,6 +187,7 @@
 <div id="backdrop"></div>
 <div id="stage"></div>
 <div id="table"></div>
+<div id="frame"></div>
 <div id="caption"></div>
 <div id="weather"></div>
 <div id="news"></div>
@@ -293,6 +308,7 @@ async function next(immediate) {
   last = p;
   remember(p);
   nextHeadline();
+  if (live.on) setBorder(live.settings.borders ? p.border : '');
   if (fx === 'prints') dropPrint(p); else showSlide(p);
   schedule();
 }
@@ -428,17 +444,33 @@ function placeNews() {
   const at = s.news_at === 'top' ? 'top' : 'bottom';
   // with the weather's strip at the same edge, the headline sits just inside it
   const strip = weatherBox.classList.contains('on') && weatherBox.classList.contains(at) && weatherBox.classList.contains('strip');
-  const gap = strip ? weatherBox.offsetHeight + 24 + 18 : 26;
+  const edge = border.kind ? border.band + 16 : 24;  // inside a border, when there is one
+  const gap = strip ? weatherBox.offsetHeight + edge + 18 : edge + 2;
   newsBox.style.top = at === 'top' ? gap + 'px' : 'auto';
   newsBox.style.bottom = at === 'bottom' ? gap + 'px' : 'auto';
   newsBox.classList.toggle('on', on);
 }
+const TYPE_MS = 33;  // about thirty letters a second: most headlines in two or three seconds
+let typing = null;
 function showHeadline() {
   const list = out.news && out.news.headlines;
   if (!list || !list.length) { placeNews(); return; }
   out.headline = ((out.headline % list.length) + list.length) % list.length;
-  newsBox.innerHTML = `<span class="src">${esc(out.news.source)}</span>${esc(list[out.headline])}`;
+  if (list[out.headline] !== out.typed) typeHeadline(list[out.headline]);  // the minute's fresh feed doesn't retype it
   placeNews();
+}
+function typeHeadline(text) {
+  out.typed = text;
+  clearInterval(typing);
+  newsBox.innerHTML = `<span class="src">${esc(out.news.source)}</span><span class="done"></span><span class="rest">${esc(text)}</span>`;
+  const done = newsBox.querySelector('.done'), rest = newsBox.querySelector('.rest');
+  let n = 0;
+  newsBox.classList.add('typing');
+  typing = setInterval(() => {
+    n++;
+    done.textContent = text.slice(0, n); rest.textContent = text.slice(n);
+    if (n >= text.length) { clearInterval(typing); newsBox.classList.remove('typing'); }
+  }, TYPE_MS);
 }
 function nextHeadline() { out.headline++; showHeadline(); }  // a new one with each new photo
 function fitOutside(w, h) {
@@ -464,6 +496,167 @@ function startOutside(s) {
   fetchOutside();
   for (const ms of [3000, 10000]) setTimeout(fetchOutside, ms);
   setInterval(fetchOutside, 60000);
+}
+// The borders, drawn for the screen's own size, the same each time (a seeded shuffle). Each is a list of
+// layers: plain SVG, or 'tw' for lights that twinkle, which fade on their own layer so only the GPU works.
+const border = { kind: '', size: '', band: 0 };
+const frameBox = document.getElementById('frame');
+function seeded(n) { return () => { n |= 0; n = n + 0x6D2B79F5 | 0; let t = Math.imul(n ^ n >>> 15, 1 | n); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function bandPath(W, H, B, fill) { return `<path d="M0 0H${W}V${H}H0Z M${B} ${B}V${H - B}H${W - B}V${B}Z" fill="${fill}" fill-rule="evenodd"/>`; }
+function edgePoints(W, H, B, step) {  // evenly round the band's middle line, clockwise from the top left
+  const per = 2 * (W + H), n = Math.floor(per / step), pts = [];
+  for (let i = 0; i < n; i++) {
+    const d = i * per / n;
+    if (d < W) pts.push([d, B / 2, 'top']);
+    else if (d < W + H) pts.push([W - B / 2, d - W, 'right']);
+    else if (d < 2 * W + H) pts.push([W - (d - W - H), H - B / 2, 'bottom']);
+    else pts.push([B / 2, H - (d - 2 * W - H), 'left']);
+  }
+  return pts;
+}
+function inBand(W, H, B, r, pad) {  // a random point in the band
+  const side = 'tblr'[Math.floor(r() * 4)];
+  const x = side === 't' || side === 'b' ? r() * W : side === 'l' ? pad + r() * (B - 2 * pad) : W - B + pad + r() * (B - 2 * pad);
+  const y = side === 'l' || side === 'r' ? r() * H : side === 't' ? pad + r() * (B - 2 * pad) : H - B + pad + r() * (B - 2 * pad);
+  return [x, y];
+}
+const f0 = v => v.toFixed(0);
+const BORDERS = {
+  christmas(W, H, B, r) {  // a garland with fairy lights, holly at the corners
+    const base = [bandPath(W, H, B, '#123f22')], lights = [[], [], []], top = [];
+    for (const [x, y, side] of edgePoints(W, H, B, 8)) for (let k = 0; k < 3; k++) {
+      const a = r() * Math.PI, L = 8 + r() * 8;
+      let dx = Math.cos(a) * L, dy = Math.sin(a) * L * (r() < .5 ? -1 : 1);
+      if (side === 'left' || side === 'right') [dx, dy] = [dy, dx];
+      const c = ['#1d6b35', '#2a7d40', '#0f4d26', '#3b8f4f'][Math.floor(r() * 4)];
+      base.push(`<path d="M${f0(x + (r() - .5) * 28)} ${f0(y + (r() - .5) * 28)}l${f0(dx)} ${f0(dy)}" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>`);
+    }
+    const cols = ['#ff4d4d', '#ffd23c', '#4dd2ff', '#7dff6a', '#ff7de9'];
+    edgePoints(W, H, B, 64).forEach(([x, y, side], i) => {
+      const c = cols[i % cols.length], turn = side === 'top' || side === 'bottom' ? 0 : 90;
+      lights[i % 3].push(`<circle cx="${f0(x)}" cy="${f0(y)}" r="13" fill="${c}" opacity=".55" filter="url(#glow)"/>` +
+        `<ellipse cx="${f0(x)}" cy="${f0(y)}" rx="5" ry="7.5" fill="${c}" transform="rotate(${turn} ${f0(x)} ${f0(y)})"/>`);
+    });
+    const leaf = 'M0 0c6-4 10-2 14-6c2 4 6 4 9 3c-1 4 1 7 4 9c-4 1-5 4-5 8c-4-2-8-1-11 1c0-4-3-7-7-8c3-2 2-5-4-7z';
+    for (const [cx, cy, rot] of [[40, 40, 0], [W - 40, 40, 90], [W - 40, H - 40, 180], [40, H - 40, 270]]) {
+      top.push(`<g transform="translate(${cx} ${cy}) rotate(${rot}) scale(1.6)">` +
+        [0, 120, 240].map(a => `<path d="${leaf}" transform="rotate(${a}) translate(4 -10)" fill="#1e7a35" stroke="#0b3d18" stroke-width="1.2"/>`).join('') +
+        [[0, 0], [6, 4], [-5, 5]].map(([bx, by]) => `<circle cx="${bx}" cy="${by}" r="5" fill="#d0142c" stroke="#7a0010"/><circle cx="${bx - 1.5}" cy="${by - 1.5}" r="1.3" fill="#fff" opacity=".7"/>`).join('') + '</g>');
+    }
+    const glow = '<defs><filter id="glow" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="5"/></filter></defs>';
+    return [base.join(''), ...lights.map(l => ['tw', glow + l.join('')]), top.join('')];
+  },
+  halloween(W, H, B, r) {  // a dark band glowing orange inside, cobwebs, a spider, bats, pumpkins
+    const g = ['<defs><filter id="og" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="6"/></filter></defs>', bandPath(W, H, B, '#160b1f'),
+      `<rect x="${B}" y="${B}" width="${W - 2 * B}" height="${H - 2 * B}" fill="none" stroke="#ff8a1f" stroke-width="3" opacity=".8" filter="url(#og)"/>`,
+      `<rect x="${B}" y="${B}" width="${W - 2 * B}" height="${H - 2 * B}" fill="none" stroke="#ff8a1f" stroke-width="1.5" opacity=".9"/>`];
+    const web = (cx, cy, sx, sy, R) => {
+      const angs = [0, 1, 2, 3, 4, 5, 6].map(i => i * 15 * Math.PI / 180);
+      let d = angs.map(a => `M0 0L${f0(R * Math.cos(a))} ${f0(R * Math.sin(a))}`).join('');
+      for (let k = 1; k < 7; k++) {
+        const rr = R * k / 7;
+        d += angs.map((a, i) => i === 0 ? `M${f0(rr)} 0` : `Q${f0(rr * .82 * Math.cos(a - Math.PI / 24))} ${f0(rr * .82 * Math.sin(a - Math.PI / 24))} ${f0(rr * Math.cos(a))} ${f0(rr * Math.sin(a))}`).join('');
+      }
+      return `<path transform="translate(${cx} ${cy}) scale(${sx} ${sy})" d="${d}" stroke="#d9d4e6" stroke-width="1.3" fill="none" opacity=".85"/>`;
+    };
+    g.push(web(0, 0, 1, 1, 190), web(W, 0, -1, 1, 190), web(0, H, 1, -1, 150), web(W, H, -1, -1, 150));
+    g.push('<path d="M150 0V230" stroke="#d9d4e6" stroke-width="1.2" opacity=".8"/><g transform="translate(150 246)"><ellipse rx="11" ry="14" fill="#111"/><circle cy="-15" r="7" fill="#111"/>' +
+      [-6, -1, 4, 9].map(y => [-1, 1].map(s => `<path d="M0 ${y} q${s * 18} ${-10 + y * .2} ${s * 26} ${8 + y}" stroke="#111" stroke-width="3" fill="none"/>`).join('')).join('') +
+      '<circle cx="-3" cy="-17" r="1.6" fill="#ff8a1f"/><circle cx="3" cy="-17" r="1.6" fill="#ff8a1f"/></g>');
+    const bat = 'M0 0c-6-8-16-10-26-6c6 2 8 6 6 10c-4-3-10-3-14 0c8 2 12 8 12 14c6-6 14-8 22-6c-2-4 0-8 0-12zm0 0c6-8 16-10 26-6c-6 2-8 6-6 10c4-3 10-3 14 0c-8 2-12 8-12 14c-6-6-14-8-22-6c2-4 0-8 0-12z';
+    for (const [x, y, s, rot] of [[.27 * W, 22, 1.1, -8], [.4 * W, 26, .8, 6], [.61 * W, 20, 1.2, -4], [.74 * W, 24, .9, 10], [W - 22, .9 * H, 1, 80], [22, .9 * H, 1, -80]])
+      g.push(`<path d="${bat}" transform="translate(${f0(x)} ${f0(y)}) rotate(${rot}) scale(${s})" fill="#0a0a0a" stroke="#ff8a1f" stroke-width=".8" stroke-opacity=".5"/>`);
+    const pumpkin = (cx, cy, s) => `<g transform="translate(${cx} ${cy}) scale(${s})"><circle r="30" fill="#ff8a1f" opacity=".45" filter="url(#og)"/>` +
+      [[-14, 14], [14, 14], [0, 16]].map(([dx, w]) => `<ellipse cx="${dx}" rx="${w}" ry="22" fill="#f07a12" stroke="#a84a05" stroke-width="1.5"/>`).join('') +
+      '<path d="M-2 -21q2-10 8-12" stroke="#3a5d1c" stroke-width="5" fill="none" stroke-linecap="round"/>' +
+      '<path d="M-12 -6l6-6 4 6zM12 -6l-6-6-4 6zM-14 8q14 12 28 0q-4 2-7 0l-3 4-4-4-4 4-3-4q-3 2-7 0z" fill="#ffe27a"/></g>';
+    g.push(pumpkin(70, H - 30, 1.2), pumpkin(150, H - 22, .8), pumpkin(W - 70, H - 30, 1.2), pumpkin(W - 160, H - 22, .9));
+    return [g.join('')];
+  },
+  fireworks(W, H, B, r) {  // a night sky with stars and bursts
+    const g = ['<defs><filter id="fg" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="3"/></filter></defs>', bandPath(W, H, B, '#0b1030')];
+    for (let i = 0; i < 140; i++) { const [x, y] = inBand(W, H, B, r, 4); g.push(`<circle cx="${f0(x)}" cy="${f0(y)}" r="${(.8 + r()).toFixed(1)}" fill="#fff" opacity="${(.4 + r() * .5).toFixed(2)}"/>`); }
+    const burst = (cx, cy, R, col) => {
+      let o = `<g transform="translate(${f0(cx)} ${f0(cy)})">`;
+      for (let i = 0; i < 18; i++) {
+        const a = 2 * Math.PI * i / 18, x2 = f0(R * Math.cos(a)), y2 = f0(R * Math.sin(a));
+        o += `<path d="M${f0(R * .25 * Math.cos(a))} ${f0(R * .25 * Math.sin(a))}L${x2} ${y2}" stroke="${col}" stroke-width="2.2" stroke-linecap="round" opacity=".9"/>` +
+          `<circle cx="${x2}" cy="${y2}" r="3" fill="${col}" filter="url(#fg)"/><circle cx="${x2}" cy="${y2}" r="1.6" fill="#fff"/>`;
+      }
+      return o + `<circle r="${f0(R * .18)}" fill="${col}" opacity=".5" filter="url(#fg)"/></g>`;
+    };
+    for (const [x, y, R, c] of [[40, 40, 70, '#ff5aa5'], [W - 40, 40, 70, '#5ad1ff'], [40, H - 40, 60, '#ffd23c'], [W - 40, H - 40, 60, '#8cff6a'],
+      [.32 * W, 22, 30, '#ffd23c'], [.51 * W, 20, 26, '#ff5aa5'], [.7 * W, 22, 30, '#5ad1ff'], [22, H / 2, 28, '#ff8a3c'], [W - 22, H / 2, 28, '#c08cff']])
+      g.push(burst(x, y, R, c));
+    return [g.join('')];
+  },
+  easter(W, H, B, r) {  // a pale spring band, daffodils at the top corners, eggs in the grass along the bottom, kept low
+    const g = [bandPath(W, H, B, '#f3f0dc'), `<rect x="${B}" y="${B}" width="${W - 2 * B}" height="${H - 2 * B}" fill="none" stroke="#9cc98a" stroke-width="3"/>`];
+    for (let x = 20; x < W; x += 30) for (let k = 0; k < 3; k++) {
+      const h = 10 + r() * 14, dx = (r() - .5) * 14;
+      g.push(`<path d="M${f0(x + k * 9)} ${H}q${f0(dx / 2)} ${f0(-h / 2)} ${f0(dx)} ${f0(-h)}" stroke="#6aa84f" stroke-width="3" fill="none" stroke-linecap="round"/>`);
+    }
+    const cols = [['#ff9fb8', '#fff3a0'], ['#9fd3ff', '#ffffff'], ['#c9a7ff', '#ffe08a'], ['#a8f0b0', '#ff9fb8'], ['#ffd18a', '#9fd3ff']];
+    let i = 0;
+    for (let x = 140; x < W - 100; x += 150, i++) {
+      const [c1, c2] = cols[i % 5], id = 'egg' + i, kind = Math.floor(r() * 3);
+      const deco = [`<path d="M-15 -4q7 -6 15 0t15 0M-16 8q8 -6 16 0t16 0" stroke="${c2}" stroke-width="4" fill="none"/>`,
+        [[-8, -10], [6, -6], [-4, 4], [9, 8], [-10, 12], [2, 16]].map(([a, b]) => `<circle cx="${a}" cy="${b}" r="3.2" fill="${c2}"/>`).join(''),
+        `<path d="M-17 2l6-6 6 6 6-6 6 6 6-6 5 5" stroke="${c2}" stroke-width="3.5" fill="none"/>`][kind];
+      g.push(`<g transform="translate(${f0(x + (r() - .5) * 40)} ${H - B / 2}) rotate(${f0((r() - .5) * 30)}) scale(.75)"><clipPath id="${id}"><ellipse rx="18" ry="24"/></clipPath>` +
+        `<ellipse rx="18" ry="24" fill="${c1}" stroke="#00000022" stroke-width="1.5"/><g clip-path="url(#${id})">${deco}</g></g>`);
+    }
+    const daffodil = (cx, cy, s, rot) => `<g transform="translate(${f0(cx)} ${f0(cy)}) rotate(${rot}) scale(${s})">` +
+      [0, 60, 120, 180, 240, 300].map(a => `<ellipse cy="-14" rx="8" ry="14" fill="#ffe14d" stroke="#e0b800" transform="rotate(${a})"/>`).join('') +
+      '<circle r="9" fill="#ff9d1f" stroke="#d97a00" stroke-width="1.5"/><circle r="4" fill="#e07000"/></g>';
+    for (const [x, y, s, rot] of [[38, 38, 1.2, 0], [88, 22, .8, 20], [22, 92, .8, -20], [W - 38, 38, 1.2, 0], [W - 88, 22, .8, -20], [W - 22, 92, .8, 20]])
+      g.push(daffodil(x, y, s, rot));
+    return [g.join('')];
+  },
+  birthday(W, H, B, r) {  // bunting along the top, balloons up the sides, confetti all round
+    const conf = ['#ff5a7a', '#ffd23c', '#5ad1ff', '#8cff6a', '#c08cff', '#ff9d3c'];
+    const g = [bandPath(W, H, B, '#2a1840')];
+    for (let i = 0; i < 220; i++) {
+      const [x, y] = inBand(W, H, B, r, 2);
+      g.push(`<rect x="${f0(x)}" y="${f0(y)}" width="7" height="3.5" rx="1" fill="${conf[Math.floor(r() * 6)]}" transform="rotate(${f0(r() * 180)} ${f0(x)} ${f0(y)})"/>`);
+    }
+    let n = 0;
+    for (let seg = 0; seg < 4; seg++) {
+      const x0 = seg * W / 4, x1 = (seg + 1) * W / 4;
+      g.push(`<path d="M${f0(x0)} 8Q${f0((x0 + x1) / 2)} 68 ${f0(x1)} 8" stroke="#eee" stroke-width="1.5" fill="none"/>`);
+      for (let k = 0; k < 9; k++, n++) {
+        const t = (k + .5) / 9, x = x0 + (x1 - x0) * t, y = 8 + 120 * t * (1 - t);
+        g.push(`<path d="M${f0(x - 14)} ${f0(y)}L${f0(x + 14)} ${f0(y)}L${f0(x)} ${f0(y + 30)}Z" fill="${conf[n % 6]}" stroke="#00000033"/>`);
+      }
+    }
+    const balloon = (cx, cy, s, col) => `<g transform="translate(${cx} ${f0(cy)}) scale(${s})"><path d="M0 34q-6 30 6 60" stroke="#ddd" stroke-width="1.5" fill="none"/>` +
+      `<ellipse rx="24" ry="30" fill="${col}"/><path d="M-4 30l4 6 4-6z" fill="${col}"/><ellipse cx="-8" cy="-12" rx="5" ry="9" fill="#fff" opacity=".45"/></g>`;
+    for (const [x, y, s, c] of [[34, .16 * H, 1, '#ff5a7a'], [26, .28 * H, .8, '#5ad1ff'], [32, .7 * H, 1, '#ffd23c'], [W - 34, .13 * H, 1, '#8cff6a'], [W - 26, .84 * H, .8, '#c08cff'], [W - 32, .93 * H, 1, '#ff9d3c']])
+      g.push(balloon(x, y, s, c));
+    return [g.join('')];
+  },
+};
+function drawBorder() {
+  const W = window.innerWidth, H = window.innerHeight, B = Math.round(H * 0.043);  // 46 pixels on a 1080 line TV
+  border.band = B;
+  body.style.setProperty('--band', B + 'px');
+  try {
+    const layers = BORDERS[border.kind](W, H, B, seeded(7));
+    frameBox.innerHTML = layers.map(l => Array.isArray(l)
+      ? `<svg class="${l[0]}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${l[1]}</svg>`
+      : `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${l}</svg>`).join('');
+    frameBox.querySelectorAll('.tw').forEach((t, i) => t.style.animationDelay = (-1.2 * i) + 's');
+  } catch (e) { note('border not drawn: ' + e); border.kind = ''; }
+}
+function setBorder(kind) {
+  kind = BORDERS.hasOwnProperty(kind) ? kind : '';
+  const size = window.innerWidth + 'x' + window.innerHeight;
+  if (kind === border.kind && (!kind || size === border.size)) return;
+  border.kind = kind; border.size = size;
+  if (kind) drawBorder();
+  frameBox.classList.toggle('on', !!border.kind);
+  body.classList.toggle('framed', !!border.kind);
+  drawWeather();
 }
 function toggleWeather() { out.weatherOn = !out.weatherOn; drawWeather(); }
 function toggleNews() { out.newsOn = !out.newsOn; placeNews(); }
