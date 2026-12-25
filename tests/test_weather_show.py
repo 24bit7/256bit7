@@ -1,0 +1,263 @@
+"""The weather and the news in Settings and on the show page (Ben, 25 Dec 2026). Nothing goes online:
+the forecast and the feed are pretend ones."""
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+import config
+import settings as settings_mod
+import show
+import weather
+from settings import clean, clean_flat, flat
+from show import Api, Feeder
+from test_weather import NOON, forecast
+
+UI = Path(__file__).resolve().parent.parent / "ui"
+HOVE = {"name": "Hove", "admin1": "England", "country": "United Kingdom", "country_code": "GB", "lat": 50.83, "lon": -0.17}
+
+
+# ---- the settings
+
+def test_weather_and_news_are_on_by_default_highs_only_on_the_right_and_news_at_the_bottom():
+    s = clean_flat({})
+    assert s["weather"] and s["news"] and s["rain_chart"]
+    assert (s["weather_days"], s["weather_at"], s["news_at"]) == ("highs", "right", "bottom")
+    assert (s["town"], s["place"], s["units"]) == ("", None, "")
+
+
+def test_bad_weather_settings_are_put_right():
+    s = clean_flat({"weather": 0, "weather_days": "lows", "weather_at": "middle", "news_at": "left", "units": "kelvin",
+                    "town": "  Hove   East  Sussex ", "place": {"name": "Hove", "lat": "50.83088", "lon": -0.1672, "country_code": "gbr"}})
+    assert s["weather"] is False and s["weather_days"] == "highs" and s["weather_at"] == "right" and s["news_at"] == "bottom"
+    assert s["units"] == "" and s["town"] == "Hove East Sussex"
+    assert s["place"] == {"name": "Hove", "admin1": "", "country": "", "country_code": "GB", "lat": 50.83, "lon": -0.17}
+    for bad in ({"name": "X", "lat": 200, "lon": 0}, {"name": "", "lat": 1, "lon": 1}, {"lat": "x", "lon": 1, "name": "X"}, "Hove"):
+        assert clean_flat({"place": bad})["place"] is None, bad
+
+
+def test_the_town_and_units_are_shared_and_the_rest_is_per_profile():
+    s = clean({"town": "Hove", "place": HOVE, "units": "fahrenheit",
+               "profiles": {"Home": {"weather_at": "left", "news": False}, "Nana": {"weather_at": "top", "weather_days": "highs_lows"}}})
+    assert s["town"] == "Hove" and s["place"] == HOVE and s["units"] == "fahrenheit"
+    assert "town" not in s["profiles"]["Home"] and "place" not in s["profiles"]["Nana"]
+    home, nana = flat(s, "Home"), flat(s, "Nana")
+    assert (home["weather_at"], home["news"], home["place"]) == ("left", False, HOVE)
+    assert (nana["weather_at"], nana["weather_days"], nana["news"], nana["units"]) == ("top", "highs_lows", True, "fahrenheit")
+
+
+# ---- the show's side
+
+def test_no_weather_without_a_town_and_the_units_follow_the_country_unless_chosen(tmp_path):
+    def made(**kw):
+        s = {**clean_flat({}), **kw}
+        return show.outside(s, weather_path=tmp_path / "w.json", news_path=tmp_path / "n.json")
+    forecast_, news_ = made()
+    assert forecast_ is None and news_ is not None, "no town: no weather, but the news"
+    assert made(place=HOVE)[0].unit == "celsius"
+    assert made(place={**HOVE, "country_code": "US"})[0].unit == "fahrenheit"
+    assert made(place={**HOVE, "country_code": "US"}, units="celsius")[0].unit == "celsius", "the expat in Texas"
+    assert made(place=HOVE, units="fahrenheit")[0].unit == "fahrenheit"
+    assert made(place=HOVE, weather=False, news=False) == (None, None)
+
+
+def test_the_page_gets_the_weather_and_news_or_none_and_never_an_error(tmp_path):
+    class Boom:
+        def now(self):
+            raise RuntimeError("bad")
+
+    class Fine:
+        def now(self):
+            return {"source": "BBC News", "headlines": ["One"]}
+    logged = []
+    feeder = Feeder(None, lambda: None, log=logged.append)
+    api = Api(feeder, {}, weather=Boom(), news=Fine())
+    assert api.weather() is None and logged and "weather" in logged[0]
+    assert api.news() == {"source": "BBC News", "headlines": ["One"]}
+    assert Api(feeder, {}).weather() is None and Api(feeder, {}).news() is None
+    assert [a for a in vars(api) if not a.startswith("_")] == [], "pywebview walks public attributes"
+
+
+def test_settings_looks_the_town_up_and_says_so(monkeypatch):
+    api = config.ConfigApi({})
+    monkeypatch.setattr(weather, "find_place", lambda text: dict(HOVE) if text == "Hove" else None)
+    assert api.find_town("Hove") == {"place": HOVE, "line": "Hove, England, United Kingdom", "units": "celsius"}
+    assert api.find_town("Nowhere") == {"place": None, "error": "Not found. Try the nearest big town."}
+
+    def offline(text):
+        raise OSError("no internet")
+    monkeypatch.setattr(weather, "find_place", offline)
+    assert "Couldn't reach Open-Meteo" in api.find_town("Hove")["error"]
+
+
+def test_the_page_and_python_agree_where_fahrenheit_is_used():
+    html = (UI / "settings.html").read_text(encoding="utf-8")
+    listed = re.search(r"const FAHRENHEIT = \[([^\]]*)\]", html).group(1)
+    assert set(re.findall(r"'([A-Z]{2})'", listed)) == weather.FAHRENHEIT
+
+
+# ---- the settings page, with a stand-in for pywebview.api
+
+@pytest.fixture
+def settings_page():
+    import edge
+    if not edge.available():
+        pytest.skip("needs Microsoft Edge")
+    with edge.Page((UI / "settings.html").as_uri()) as p:
+        p.wait_for("typeof fillTown === 'function'")
+        p.eval("""window.calls = []; window.reply = {}; window.pywebview = {api: new Proxy({}, {get: (_, name) =>
+                    async (...args) => { calls.push([name, ...args]); return reply[name]; }})}; true""")
+        yield p
+
+
+def test_the_settings_page_saves_the_weather_and_news_and_finds_the_town(settings_page):
+    p = settings_page
+    p.eval(f"fill({json.dumps(settings_mod.flat(settings_mod.DEFAULTS))}); fillTown({{}}); true")
+    v = p.eval("flatValues()")
+    assert (v["weather"], v["weather_days"], v["rain_chart"], v["weather_at"], v["news"], v["news_at"]) == (
+        True, "highs", True, "right", True, "bottom")
+    assert (v["town"], v["place"], v["units"]) == ("", None, "")
+    assert p.eval("segValue('#units', 'units')") == "celsius", "no town yet: Celsius shown"
+    # typing a town: looked up, found, and an American town shows Fahrenheit without fixing it
+    p.eval(f"reply.find_town = {json.dumps({'place': {**HOVE, 'name': 'Austin', 'country_code': 'US', 'country': 'United States', 'admin1': 'Texas'}, 'line': 'x', 'units': 'fahrenheit'})}; true")
+    p.eval("window.t = document.getElementById('town'); t.value = 'Austin'; t.dispatchEvent(new Event('change')); true")
+    p.eval("townDone()")
+    assert p.eval("document.getElementById('townFound').textContent") == "Found: Austin, Texas, United States."
+    assert p.eval("calls.find(c => c[0] === 'find_town')") == ["find_town", "Austin"]
+    v = p.eval("flatValues()")
+    assert v["place"]["name"] == "Austin" and v["units"] == "" and p.eval("segValue('#units', 'units')") == "fahrenheit"
+    p.eval("document.querySelector('#units [data-units=celsius]').click(); true")
+    assert p.eval("flatValues().units") == "celsius", "clicked: kept"
+    # the other choices
+    p.eval("""document.querySelector('#weatherAt [data-at=top]').click(); document.querySelector('#weatherDays [data-days=highs_lows]').click();
+              document.querySelector('#newsAt [data-at=top]').click(); document.querySelector('[data-switch=rain_chart]').click(); true""")
+    v = p.eval("flatValues()")
+    assert (v["weather_at"], v["weather_days"], v["news_at"], v["rain_chart"]) == ("top", "highs_lows", "top", False)
+    # not found: said so, nothing kept
+    p.eval("reply.find_town = {place: null, error: 'Not found. Try the nearest big town.'}; t.value = 'Qqq'; t.dispatchEvent(new Event('change')); true")
+    p.eval("townDone()")
+    assert p.eval("[document.getElementById('townFound').textContent, flatValues().place]") == ["Not found. Try the nearest big town.", None]
+    # Weather off hides its rows; News off hides its one
+    p.eval("document.querySelector('[data-switch=weather]').click(); document.querySelector('[data-switch=news]').click(); true")
+    assert p.eval("[document.getElementById('weatherSub').classList.contains('on'), document.getElementById('newsSub').classList.contains('on')]") == [False, False]
+    # the town and units go with the shared parts, not a profile
+    out = p.eval("values()")
+    assert out["town"] == "Qqq" and out["units"] == "celsius" and "town" not in out["profiles"][out["current"]]
+
+
+# ---- the show page, with a stand-in for pywebview.api
+
+SHOW_API = """<script>
+window.calls = { quit: 0 };
+window.pywebview = { api: {
+  settings: async () => (__SETTINGS__),
+  next: async () => ({ src: '__PHOTO__', id: 'p' + Math.random(), taken: null, people: [] }),
+  weather: async () => (__WEATHER__),
+  news: async () => ({ source: 'BBC News', headlines: ['First story', 'Second story', 'Third story'] }),
+  showing: async () => true, turn: async () => null,
+  quit: async () => { calls.quit++; }, log: async () => null, hide_cursor: async () => null,
+} };
+addEventListener('load', () => dispatchEvent(new Event('pywebviewready')));
+</script>"""
+
+
+def show_page(tmp_path, photo_size, **settings):
+    import edge
+    if not edge.available():
+        pytest.skip("needs Microsoft Edge")
+    from PIL import Image
+    Image.new("RGB", photo_size, (40, 90, 160)).save(tmp_path / "photo.jpg")
+    s = {**clean_flat({}), "effects": ["fade"], "hold": 30, "caption": False, "place": HOVE, **settings}
+    fake = (SHOW_API.replace("__SETTINGS__", json.dumps(s)).replace("__PHOTO__", (tmp_path / "photo.jpg").as_uri())
+            .replace("__WEATHER__", json.dumps(weather.shape(forecast(chance={13: 70, 14: 85}), "celsius", NOON))))
+    page = (UI / "effects.html").read_text(encoding="utf-8")
+    (tmp_path / "show.html").write_text(page.replace("<head>", f'<head><base href="{UI.as_uri()}/">' + fake, 1), encoding="utf-8")
+    p = edge.Page("about:blank")
+    p._call("Emulation.setDeviceMetricsOverride", width=1920, height=1080, deviceScaleFactor=1, mobile=False)
+    p._call("Page.navigate", url=(tmp_path / "show.html").as_uri())
+    p.wait_for("typeof out !== 'undefined' && !!out.weather && !!out.news && !!last", 20)
+    return p
+
+
+KEY = "document.dispatchEvent(new KeyboardEvent('keydown', {key: '%s'}))"
+ON = "document.getElementById('%s').classList.contains('on')"
+
+
+def test_the_column_sits_beside_a_photo_with_room_and_w_and_n_dont_end_the_show(tmp_path):
+    p = show_page(tmp_path, (400, 300))  # four by three: a 240 pixel border each side on a 1920 by 1080 screen
+    try:
+        p.wait_for(ON % "weather", 5)
+        assert p.eval("weatherBox.className") == "col right on"
+        assert p.eval("weatherBox.querySelector('.now').textContent") == "8°"
+        assert p.eval("weatherBox.querySelector('.words').textContent") == "Rain from 1 pm"
+        assert p.eval("[...weatherBox.querySelectorAll('.day > span:first-child')].map(s => s.textContent)") == ["Today", "Sat", "Sun", "Mon", "Tue"]
+        assert p.eval("[weatherBox.querySelectorAll('.hi').length, weatherBox.querySelectorAll('.dim').length]") == [5, 0], "highs only"
+        assert p.eval("getComputedStyle(weatherBox.querySelector('.hi')).color") == "rgb(124, 196, 255)", "highs in the chart's blue"
+        assert p.eval("[weatherBox.querySelectorAll('.bars i').length, weatherBox.querySelectorAll('.bars i.past').length, "
+                      "weatherBox.querySelector('.bars i.now') && weatherBox.querySelector('.bars i.now').style.height]") == [16, 5, "5%"]
+        box = p.eval("JSON.stringify(weatherBox.getBoundingClientRect())")
+        assert json.loads(box)["left"] >= 1680, "inside the right border"
+        assert p.eval(ON % "news") and "BBC News" in p.eval("newsBox.textContent")
+        p.eval(KEY % "w")
+        p.wait_for("!" + ON % "weather", 5)
+        p.eval(KEY % "n")
+        p.wait_for("!" + ON % "news", 5)
+        p.eval(KEY % "W")
+        p.wait_for(ON % "weather", 5)
+        p.eval(KEY % "n")
+        p.wait_for(ON % "news", 5)
+        assert p.eval("calls.quit") == 0, "W and N don't end the show"
+        first = p.eval("newsBox.textContent")
+        p.eval(KEY % "ArrowRight")
+        p.wait_for(f"newsBox.textContent !== {json.dumps(first)}", 5)
+        assert p.eval("newsBox.textContent").startswith("BBC News"), "a new headline with the new photo"
+        p.eval(KEY % "x")
+        p.wait_for("calls.quit === 1", 5)
+    finally:
+        p.close()
+
+
+def test_a_photo_that_fills_the_side_hides_the_column_and_prints_never_do(tmp_path):
+    p = show_page(tmp_path, (1600, 900), weather_at="left")  # sixteen by nine: no border
+    try:
+        p.wait_for("weatherBox.className === 'col left'", 5)
+        assert not p.eval(ON % "weather")
+        p.eval("fitOutside(400, 300)")
+        assert p.eval(ON % "weather"), "a four by three photo leaves room"
+        p.eval("fitOutside(1000, 700)")  # a 240 pixel border would need four by three or narrower
+        assert not p.eval(ON % "weather")
+        p.eval("fitOutside(0, 0)")
+        assert p.eval(ON % "weather"), "Prints: the photos lie on a table"
+    finally:
+        p.close()
+
+
+def test_top_and_bottom_strips_always_show_and_the_headline_sits_inside_the_weather(tmp_path):
+    p = show_page(tmp_path, (1600, 900), weather_at="bottom", weather_days="highs_lows", rain_chart=False)
+    try:
+        p.wait_for(ON % "weather", 5)
+        assert p.eval("weatherBox.className") == "strip bottom on", "over the photo, whatever its shape"
+        assert p.eval("[weatherBox.querySelectorAll('.hi').length, weatherBox.querySelectorAll('.dim').length]") == [5, 5], "highs and lows"
+        assert p.eval("weatherBox.querySelectorAll('.bars').length") == 0, "no rain chart"
+        news, wx = (json.loads(p.eval(f"JSON.stringify({b}.getBoundingClientRect())")) for b in ("newsBox", "weatherBox"))
+        assert news["bottom"] <= wx["top"], "the headline sits just above the weather"
+        p.eval("out.settings.news_at = 'top'; placeNews()")
+        assert json.loads(p.eval("JSON.stringify(newsBox.getBoundingClientRect())"))["top"] < 60
+        p.eval("out.settings.weather_at = 'top'; drawWeather()")
+        news, wx = (json.loads(p.eval(f"JSON.stringify({b}.getBoundingClientRect())")) for b in ("newsBox", "weatherBox"))
+        assert wx["top"] < 60 and news["top"] >= wx["bottom"], "both at the top: the headline just below the weather"
+    finally:
+        p.close()
+
+
+def test_no_weather_to_hand_shows_none(tmp_path):
+    p = show_page(tmp_path, (400, 300))
+    try:
+        p.wait_for(ON % "weather", 5)
+        p.eval("out.weather = null; drawWeather()")
+        assert not p.eval(ON % "weather")
+        p.eval("out.settings.weather = false; out.weather = {}; drawWeather()")
+        assert not p.eval(ON % "weather")
+    finally:
+        p.close()

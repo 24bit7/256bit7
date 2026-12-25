@@ -125,6 +125,46 @@
   #help { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); color: var(--dim); font-size: 13px;
     background: var(--bar); padding: 6px 12px; border-radius: 8px; transition: opacity 400ms ease; }
   #help.hidden { opacity: 0; }
+  /* The weather and the news (Ben, 25 Dec 2026). Left and right: a column in the photo's border.
+     Top and bottom: a strip over the photo, centred. Highs in the rain chart's blue. */
+  #weather, #news { position: fixed; pointer-events: none; opacity: 0; transition: opacity 600ms ease;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .9), 0 0 18px rgba(0, 0, 0, .6); }
+  #weather.on, #news.on { opacity: 1; }
+  #weather svg { filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .9)); }
+  #weather .hi { color: #7cc4ff; }
+  #weather .dim { opacity: .7; }
+  #weather h3 { margin: 0 0 10px; font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: .8; }
+  #weather .now { display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 56px; font-weight: 300; line-height: 1; }
+  #weather .now svg { width: 52px; height: 52px; }
+  #weather .words { font-size: 16px; margin-top: 8px; }
+  #weather .bars { display: flex; align-items: flex-end; gap: 3px; height: 64px; border-bottom: 1px solid rgba(255, 255, 255, .45); }
+  #weather .bars i { flex: 1; background: #7cc4ff; border-radius: 2px 2px 0 0; box-shadow: 0 0 6px rgba(0, 0, 0, .5); }
+  #weather .bars i.past { opacity: .35; }
+  #weather .bars i.now { background: #fff; }
+  #weather .labels { display: flex; justify-content: space-between; font-size: 12px; opacity: .75; margin-top: 4px; }
+  #weather.col { top: 0; bottom: 0; width: 240px; box-sizing: border-box; padding: 40px 26px; display: flex;
+    flex-direction: column; justify-content: center; align-items: center; gap: 34px; text-align: center; }
+  #weather.col > div { width: 100%; }
+  #weather.col.left { left: 0; } #weather.col.right { right: 0; }
+  #weather.col .days { display: flex; flex-direction: column; gap: 10px; }
+  #weather.col .day { display: grid; grid-template-columns: 64px 38px 70px; justify-content: center; align-items: center; font-size: 18px; }
+  #weather.col .day > span:first-child { text-align: left; }
+  #weather.col .day .hl { text-align: right; }
+  #weather.col .day svg { width: 30px; height: 30px; justify-self: center; }
+  #weather .day.today { font-weight: 600; }
+  #weather.strip { left: 50%; transform: translateX(-50%); display: flex; align-items: flex-end; gap: 40px; }
+  #weather.strip.bottom { bottom: 24px; } #weather.strip.top { top: 24px; }
+  #weather.strip .rain { width: 380px; }
+  #weather.strip .now { font-size: 52px; justify-content: flex-end; }
+  #weather.strip .words { font-size: 15px; text-align: right; }
+  #weather.strip .days { display: flex; gap: 22px; align-items: flex-end; }
+  #weather.strip .day { display: flex; flex-direction: column; align-items: center; width: 66px; font-size: 18px; }
+  #weather.strip .day > span:first-child { font-size: 16px; }
+  #weather.strip .day svg { width: 38px; height: 38px; margin: 6px 0; }
+  #weather.strip h3.five { display: none; }
+  #news { left: 50%; transform: translateX(-50%); max-width: calc(100vw - 640px); white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; font-size: 22px; letter-spacing: .01em; bottom: 26px; }
+  #news .src { font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: .75; margin-right: 12px; }
   .live { cursor: none; }
   .live #bar, .live #help { display: none !important; }
 </style>
@@ -134,7 +174,9 @@
 <div id="stage"></div>
 <div id="table"></div>
 <div id="caption"></div>
-<div id="help">Keys: 1 to 4 pick the first effects, space pauses, left and right arrows step back and on, B backdrop, C caption, F full screen</div>
+<div id="weather"></div>
+<div id="news"></div>
+<div id="help">Keys: 1 to 4 pick the first effects, space pauses, left and right arrows step back and on, B backdrop, C caption, W weather, N news, F full screen</div>
 <div id="bar">
   <button data-fx="fade" class="active">Fade <span class="key">1</span></button>
   <button data-fx="slide-fx">Slide <span class="key">2</span></button>
@@ -250,6 +292,7 @@ async function next(immediate) {
   }
   last = p;
   remember(p);
+  nextHeadline();
   if (fx === 'prints') dropPrint(p); else showSlide(p);
   schedule();
 }
@@ -333,11 +376,103 @@ async function turnLast() {
   }
 }
 window.onerror = (msg, src, line) => note('error: ' + msg + ' at ' + line);
+
+// ---- The weather and the news (Ben, 25 Dec 2026). Python fetches them now and then (weather.py, news.py) and
+// the page asks for what's to hand: at the start, again soon after (the first fetch runs while the show starts),
+// then every minute. Left and right sit in the photo's border and hide for a photo that fills that side;
+// top and bottom sit over the photo, centred. W and N hide or show them until the show ends, and don't end it.
+const COLUMN = 230;  // the border a photo must leave for the column, in pixels
+const ICONS = {
+  sun: '<circle cx="24" cy="24" r="8"/><path d="M24 6v4M24 38v4M6 24h4M38 24h4M11 11l3 3M34 34l3 3M11 37l3-3M34 14l3-3"/>',
+  moon: '<path d="M30 8a16 16 0 1 0 11 27A13 13 0 0 1 30 8z"/>',
+  spells: '<circle cx="18" cy="17" r="7"/><path d="M18 4v3M7 8l2 2M4 17h3M29 8l-2 2"/><path d="M15 40h20a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0 1 13z" fill="#000" fill-opacity=".25"/>',
+  cloud: '<path d="M13 36h22a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0-1 13z"/>',
+  fog: '<path d="M13 27h22a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0-1 13z"/><path d="M8 34h32M12 40h24"/>',
+  rain: '<path d="M13 31h22a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0-1 13z"/><path d="M17 36l-2 5M25 36l-2 5M33 36l-2 5"/>',
+  snow: '<path d="M13 31h22a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0-1 13z"/><path d="M17 36v5M14.5 38.5h5M25 36v5M22.5 38.5h5M33 36v5M30.5 38.5h5"/>',
+  thunder: '<path d="M13 31h22a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0-1 13z"/><path d="M25 33l-4 6h6l-3 6"/>',
+};
+const out = { weather: null, news: null, weatherOn: true, newsOn: true, fits: true, headline: -1, settings: {} };
+const weatherBox = document.getElementById('weather'), newsBox = document.getElementById('news');
+function icon(name) {
+  return `<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.cloud}</svg>`;
+}
+function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
+function weatherHtml(w, s) {
+  const lows = s.weather_days === 'highs_lows';
+  const now = `<div><div class="now">${icon(w.now.icon)}${w.now.temp}°</div><div class="words">${esc(w.now.words)}</div></div>`;
+  const days = `<div><h3 class="five">Five days</h3><div class="days">${w.days.map(d =>
+    `<div class="day${d.name === 'Today' ? ' today' : ''}"><span>${esc(d.name)}</span>${icon(d.icon)}` +
+    `<span class="hl"><span class="hi">${d.high}°</span>${lows ? ` <span class="dim">${d.low}°</span>` : ''}</span></div>`).join('')}</div></div>`;
+  const hours = w.rain.hours;  // 7 am to 10 pm (weather.FIRST_HOUR, LAST_HOUR)
+  const rain = s.rain_chart === false ? '' : `<div class="rain"><h3>${esc(w.rain.label)}</h3><div class="bars">${hours.map(([h, c]) =>
+    `<i class="${w.rain.now === null ? '' : h < w.rain.now ? 'past' : h === w.rain.now ? 'now' : ''}" style="height:${Math.max(3, c)}%"></i>`).join('')}</div>` +
+    '<div class="labels"><span>7 am</span><span>12</span><span>5 pm</span><span>10</span></div></div>';
+  return (s.weather_at === 'top' || s.weather_at === 'bottom') ? rain + now + days : now + days + rain;
+}
+function drawWeather() {
+  const s = out.settings, w = out.weather;
+  const at = s.weather_at || 'right', strip = at === 'top' || at === 'bottom';
+  weatherBox.className = (strip ? 'strip ' : 'col ') + at;
+  let drawn = false;
+  if (s.weather && w) {
+    try { weatherBox.innerHTML = weatherHtml(w, s); drawn = true; } catch (e) { note('weather not drawn: ' + e); }
+  }
+  const on = drawn && out.weatherOn && (strip || out.fits);
+  weatherBox.classList.toggle('on', on);
+  placeNews();
+}
+function placeNews() {
+  const s = out.settings, list = out.news && out.news.headlines;
+  const on = !!(s.news && list && list.length && out.newsOn);
+  const at = s.news_at === 'top' ? 'top' : 'bottom';
+  // with the weather's strip at the same edge, the headline sits just inside it
+  const strip = weatherBox.classList.contains('on') && weatherBox.classList.contains(at) && weatherBox.classList.contains('strip');
+  const gap = strip ? weatherBox.offsetHeight + 24 + 18 : 26;
+  newsBox.style.top = at === 'top' ? gap + 'px' : 'auto';
+  newsBox.style.bottom = at === 'bottom' ? gap + 'px' : 'auto';
+  newsBox.classList.toggle('on', on);
+}
+function showHeadline() {
+  const list = out.news && out.news.headlines;
+  if (!list || !list.length) { placeNews(); return; }
+  out.headline = ((out.headline % list.length) + list.length) % list.length;
+  newsBox.innerHTML = `<span class="src">${esc(out.news.source)}</span>${esc(list[out.headline])}`;
+  placeNews();
+}
+function nextHeadline() { out.headline++; showHeadline(); }  // a new one with each new photo
+function fitOutside(w, h) {
+  // a photo that fills the side the column is on hides it; Prints (w 0) always has room
+  const W = window.innerWidth, H = window.innerHeight;
+  const shown = w && h ? Math.min(W, w * H / h) : 0;
+  out.fits = !w || (W - shown) / 2 >= COLUMN;
+  drawWeather();
+}
+async function fetchOutside() {
+  const api = window.pywebview && pywebview.api;
+  if (!api) return;
+  if (out.settings.weather && api.weather) { out.weather = await api.weather(); drawWeather(); }
+  if (out.settings.news && api.news) {
+    const had = out.news; out.news = await api.news();
+    if (!had && out.news) out.headline = 0;
+    showHeadline();
+  }
+}
+function startOutside(s) {
+  out.settings = s;
+  if (!s.weather && !s.news) return;
+  fetchOutside();
+  for (const ms of [3000, 10000]) setTimeout(fetchOutside, ms);
+  setInterval(fetchOutside, 60000);
+}
+function toggleWeather() { out.weatherOn = !out.weatherOn; drawWeather(); }
+function toggleNews() { out.newsOn = !out.newsOn; placeNews(); }
 async function startLive() {
   live.on = true;
   live.settings = await pywebview.api.settings();
   note('live: ' + JSON.stringify(live.settings) + ' at ' + window.innerWidth + 'x' + window.innerHeight);
   useBackdrop = !!live.settings.backdrop; useCaption = !!live.settings.caption; useSource = !!live.settings.source;
+  startOutside(live.settings);
   body.classList.add('live');
   // WebView2 only applies cursor: none when the mouse moves, so the arrow sat on the screen all show (27 Nov 2026)
   // The window may not be under the mouse yet, so again later: four nudges are eight pixels, a third of what ends the show
@@ -350,7 +485,10 @@ function newSlide(p) {
   const img = document.createElement('img');
   img.className = 'slide'; img.src = p.src; img.alt = '';
   img.onerror = () => note('image failed: ' + p.src);
-  img.onload = () => { if (live.on && live.count <= 2) note('showing ' + p.name + ' ' + img.naturalWidth + 'x' + img.naturalHeight + ' as ' + fx); };
+  img.onload = () => {
+    if (live.on && live.count <= 2) note('showing ' + p.name + ' ' + img.naturalWidth + 'x' + img.naturalHeight + ' as ' + fx);
+    if (p === last) fitOutside(img.naturalWidth, img.naturalHeight);
+  };
   return img;
 }
 
@@ -411,6 +549,7 @@ function dropPrint(p) {
   img.onerror = () => note('image failed: ' + p.src);
   const label = document.createElement('div'); label.className = 'note'; label.textContent = dateOf(p);
   d.append(img, label);
+  fitOutside(0, 0);  // Prints: the photos lie on a table, so the column always has room
   table.appendChild(d);
   img.onload = () => {
     const w = d.offsetWidth, h = d.offsetHeight;
@@ -508,12 +647,17 @@ function togglePause() {
   schedule();
 }
 
-// Live, any input ends the show: a key (but R, which turns the photo, and Left and Right), a click, or the mouse moving more than a nudge.
+// Live, any input ends the show: a key (but R, which turns the photo, Left and Right, W and N), a click, or the mouse moving more than a nudge.
 let moved = 0, lastX = null, lastY = null;
 function quitLive() { if (live.on) { live.on = false; clearTimeout(timer); pywebview.api.quit(); } }
 document.addEventListener('mousedown', () => quitLive());
 document.addEventListener('keydown', e => {
   if (live.on && e.key.toLowerCase() === 'r') { e.preventDefault(); if (!e.repeat) turnLast(); return; }
+  if (live.on && (e.key.toLowerCase() === 'w' || e.key.toLowerCase() === 'n')) {
+    e.preventDefault();
+    if (!e.repeat) (e.key.toLowerCase() === 'w' ? toggleWeather : toggleNews)();
+    return;
+  }
   if (live.on && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
     e.preventDefault();
     if (!e.repeat) (e.key === 'ArrowLeft' ? stepBack : stepOn)();
@@ -527,6 +671,8 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'ArrowLeft') stepBack();
   else if (e.key.toLowerCase() === 'b') toggleBackdrop();
   else if (e.key.toLowerCase() === 'c') toggleCaption();
+  else if (e.key.toLowerCase() === 'w') toggleWeather();
+  else if (e.key.toLowerCase() === 'n') toggleNews();
   else if (e.key.toLowerCase() === 'f') document.getElementById('fsBtn').click();
   wake();
 });

@@ -58,6 +58,8 @@ LISTEN_PID = CACHE / "listen.pid"  # the listener that's running, so the Voice c
 ASKED = CACHE / "asked.json"  # what Alexa was asked for, for a while (asked.py)
 JUKEBOX = CACHE / "jukebox.json"  # the kids' phones, their queue and rests (jukebox.py); the listener writes it
 PC_KEY = CACHE / "pc_key.txt"  # Settings' key for the listener's /pc calls (adding and removing phones)
+WEATHER = CACHE / "weather.json"  # the forecast the show last fetched (weather.py)
+NEWS = CACHE / "news.json"  # the headlines the show last fetched (news.py)
 SESSION = CACHE / "session.json"  # when Amazon signed 256bit7 out, and the quiet sign-in's last try (session.py)
 FACES = CACHE / "faces"  # Pick On's faces for the app's cards (faces.py); the show writes, the listener reads
 

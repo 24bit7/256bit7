@@ -75,6 +75,7 @@
   #msg { color: var(--accent); font-size: 12px; min-height: 1.4em; margin-top: 8px; }
   .sub { display: none; padding-left: 28px; }
   .sub.on { display: block; }
+  .sub .row input.town { width: 190px; }
   .sub .row input { width: 120px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: #1b1d22; color: var(--text); font: inherit; }
   .today { color: var(--dim); font-size: 12px; margin: 0 2px 8px; }
   .today b { color: var(--text); font-weight: 500; }
@@ -177,6 +178,18 @@
       <div class="row"><span class="lbl">Hold each photo for</span><input class="num" id="hold" value="8" inputmode="numeric"> seconds</div>
       <div class="row pick" data-switch="backdrop"><span class="tick on">✓</span><span class="lbl">Blurred backdrop<small>Fills the screen behind a portrait or an odd shape.</small></span></div>
       <div class="row pick" data-switch="caption"><span class="tick on">✓</span><span class="lbl">Date in the corner<small>When the photo was taken, as "25 December 2023".</small></span></div>
+      <div class="row pick" data-switch="weather"><span class="tick on">✓</span><span class="lbl">Weather<small>Now and the next five days. W hides or shows it while the show is on.</small></span></div>
+      <div id="weatherSub" class="sub on">
+        <div class="row"><span class="lbl">Town<small id="townFound">Only its rough position goes to Open-Meteo, once an hour while the show is on.</small></span><input id="town" class="town" maxlength="80" placeholder="Type your town"></div>
+        <div class="row"><span class="lbl">Temperature<small>Set from the town's country until you change it.</small></span><span class="seg" id="units"><button data-units="celsius" class="on">Celsius</button><button data-units="fahrenheit">Fahrenheit</button></span></div>
+        <div class="row"><span class="lbl">Each day</span><span class="seg" id="weatherDays"><button data-days="highs_lows">Highs and lows</button><button data-days="highs" class="on">Highs only</button></span></div>
+        <div class="row pick" data-switch="rain_chart"><span class="tick on">✓</span><span class="lbl">Chance of rain<small>Today, hour by hour.</small></span></div>
+        <div class="row"><span class="lbl">Where<small>Left and right sit beside the photo and hide when it fills that side. Top and bottom sit over it, centred.</small></span><span class="seg" id="weatherAt"><button data-at="left">Left</button><button data-at="right" class="on">Right</button><button data-at="top">Top</button><button data-at="bottom">Bottom</button></span></div>
+      </div>
+      <div class="row pick" data-switch="news"><span class="tick on">✓</span><span class="lbl">News<small>A BBC News headline, a new one with each photo. N hides or shows it while the show is on.</small></span></div>
+      <div id="newsSub" class="sub on">
+        <div class="row"><span class="lbl">Where</span><span class="seg" id="newsAt"><button data-at="top">Top</button><button data-at="bottom" class="on">Bottom</button></span></div>
+      </div>
       <div class="row pick" data-switch="source"><span class="tick">✓</span><span class="lbl">Source<small>Whose account the photo came from, before the date: "Jo: 25 December 2023". Name them below.</small></span></div>
       <div id="sources" class="sub"></div>
     </div>
@@ -273,7 +286,7 @@ document.querySelectorAll('#effects .pick').forEach(row => row.onclick = () => {
   if (isOn(row) && effects().length === 1) return;  // one effect at least
   setOn(row, !isOn(row));
 });
-document.querySelectorAll('[data-switch]').forEach(row => row.onclick = () => { setOn(row, !isOn(row)); if (row.dataset.switch === 'source') showSources(); });
+document.querySelectorAll('[data-switch]').forEach(row => row.onclick = () => { setOn(row, !isOn(row)); if (row.dataset.switch === 'source') showSources(); showOutside(); });
 let owners = [];
 function showSources() { $('#sources').classList.toggle('on', isOn($('[data-switch=source]'))); }
 function fillSources(settings, st) {
@@ -298,12 +311,12 @@ function setShow(v) { document.querySelectorAll('#show button').forEach(b => b.c
 function getShow() { const b = $('#show button.on'); return b ? b.dataset.show : 'everything'; }
 
 // ---- Profiles (Ben, 27 Nov 2026): the page edits one at a time; the rest wait in `profiles`
-const SHARED = ['sources', 'birthdays', 'text_size'];
+const SHARED = ['sources', 'birthdays', 'text_size', 'town', 'place', 'units'];
 let profiles = {}, everyday = 'Home', current = 'Home';
 function profileValue() { const v = flatValues(), out = {}; for (const k in v) if (!SHARED.includes(k)) out[k] = v[k]; return out; }
 function values() {
   const v = flatValues();
-  return { sources: v.sources, birthdays: v.birthdays, text_size: v.text_size,
+  return { sources: v.sources, birthdays: v.birthdays, text_size: v.text_size, town: v.town, place: v.place, units: v.units,
            profiles: Object.assign({}, profiles, { [current]: profileValue() }), everyday, current };
 }
 function keep() { profiles[current] = profileValue(); }
@@ -364,7 +377,11 @@ function flatValues() {
            backdrop: isOn($('[data-switch=backdrop]')), caption: isOn($('[data-switch=caption]')),
            show: getShow(), source: isOn($('[data-switch=source]')), sources: sourcesValue(),
            on_this_day: isOn($('[data-switch=on_this_day]')), otd_every: Number($('#otdEvery').value) || 7,
-           otd_linger: Number($('#otdLinger').value) || 15, birthdays: birthdaysValue(), rules: rulesValue(), text_size: textSize };
+           otd_linger: Number($('#otdLinger').value) || 15, birthdays: birthdaysValue(), rules: rulesValue(), text_size: textSize,
+           weather: isOn($('[data-switch=weather]')), weather_days: segValue('#weatherDays', 'days'),
+           rain_chart: isOn($('[data-switch=rain_chart]')), weather_at: segValue('#weatherAt', 'at'),
+           news: isOn($('[data-switch=news]')), news_at: segValue('#newsAt', 'at'),
+           town: $('#town').value.trim(), place: town.place, units: town.units };
 }
 
 function fill(settings) {
@@ -378,7 +395,58 @@ function fill(settings) {
   $('#otdLinger').value = settings.otd_linger || 15;
   setShow(settings.show || 'everything');
   showSources();
+  setOn($('[data-switch=weather]'), settings.weather !== false);
+  setOn($('[data-switch=rain_chart]'), settings.rain_chart !== false);
+  setOn($('[data-switch=news]'), settings.news !== false);
+  setSeg('#weatherDays', 'days', settings.weather_days || 'highs');
+  setSeg('#weatherAt', 'at', settings.weather_at || 'right');
+  setSeg('#newsAt', 'at', settings.news_at || 'bottom');
+  showOutside();
 }
+
+// ---- The weather and the news (Ben, 25 Dec 2026). The town and its units are shared by every profile.
+// The town is looked up when the box changes (weather.find_place); OK and Preview wait for that.
+// Units "" means from the town's country, and the button shown on is that country's, until one is clicked.
+const FAHRENHEIT = ['US', 'PR', 'GU', 'VI', 'AS', 'MP', 'UM', 'BS', 'BZ', 'KY', 'PW', 'LR', 'MH', 'FM'];  // as weather.FAHRENHEIT
+const TOWN_NOTE = 'Only its rough position goes to Open-Meteo, once an hour while the show is on.';
+let town = { place: null, units: '', looking: null };
+function unitsFor(place) { return place && FAHRENHEIT.includes(place.country_code) ? 'fahrenheit' : 'celsius'; }
+function segValue(box, key) { const b = $(box + ' button.on'); return b ? b.dataset[key] : null; }
+function setSeg(box, key, v) { document.querySelectorAll(box + ' button').forEach(b => b.classList.toggle('on', b.dataset[key] === v)); }
+function placeLine(p) {
+  const seen = new Set(), out = [];
+  for (const part of [p.name, p.admin1, p.country]) if (part && !seen.has(part.toLowerCase())) { seen.add(part.toLowerCase()); out.push(part); }
+  return out.join(', ');
+}
+function showUnits() { setSeg('#units', 'units', town.units || unitsFor(town.place)); }
+function showTown(note) {
+  $('#townFound').textContent = note || (town.place ? 'Found: ' + placeLine(town.place) + '.' : TOWN_NOTE);
+  showUnits();
+}
+function fillTown(settings) {
+  town.place = settings.place || null; town.units = settings.units || '';
+  $('#town').value = settings.town || (town.place ? town.place.name : '');
+  showTown();
+}
+function showOutside() {
+  $('#weatherSub').classList.toggle('on', isOn($('[data-switch=weather]')));
+  $('#newsSub').classList.toggle('on', isOn($('[data-switch=news]')));
+}
+async function lookUpTown() {
+  const text = $('#town').value.trim();
+  if (!text) { town.place = null; showTown(); return; }
+  if (!window.pywebview) return;
+  $('#townFound').textContent = 'Looking for it.';
+  const r = await pywebview.api.find_town(text);
+  if (r.place) { town.place = r.place; showTown(); }
+  else { town.place = null; showTown(r.error); }
+}
+function townDone() { return town.looking || Promise.resolve(); }
+$('#town').addEventListener('change', () => { town.looking = lookUpTown().finally(() => { town.looking = null; }); });
+$('#town').addEventListener('keydown', e => { if (e.key === 'Enter') $('#town').blur(); });
+document.querySelectorAll('#units button').forEach(b => b.onclick = () => { town.units = b.dataset.units; showUnits(); });
+for (const [box, key] of [['#weatherDays', 'days'], ['#weatherAt', 'at'], ['#newsAt', 'at']])
+  document.querySelectorAll(box + ' button').forEach(b => b.onclick = () => setSeg(box, key, b.dataset[key]));
 
 function fmt(n) { return n.toLocaleString('en-GB'); }
 
@@ -671,14 +739,14 @@ async function startLive() {
   showStatus(r.status);
   fillSources(r.settings, r.status);
   names = r.status.names || []; tagNames = r.status.tag_names || []; rulesData = profiles[current].rules || []; ruleCounts = r.status.rule_counts || [];
-  fillBirthdays(r.settings); fillRules(); $('#today').textContent = r.status.today || '';
+  fillBirthdays(r.settings); fillRules(); fillTown(r.settings); $('#today').textContent = r.status.today || '';
   wireVoice(r.voice); showAsked(r.asked); wirePhones();
   document.querySelectorAll('#show button').forEach(b => b.addEventListener('click', todayLine));
   $('#refreshBtn').onclick = () => { $('#refreshBtn').disabled = true; msg.textContent = 'Checking with Amazon. If it asks, sign in in the window that opened.'; pywebview.api.sign_in(); };
   $('#signBtn').onclick = async () => { await pywebview.api.sign_out(); showStatus((await pywebview.api.load()).status); msg.textContent = 'Signed out.'; };
-  $('#previewBtn').onclick = async () => { await pywebview.api.save(values()); pywebview.api.preview(current); };
+  $('#previewBtn').onclick = async () => { await townDone(); await pywebview.api.save(values()); pywebview.api.preview(current); };
   $('#cancelBtn').onclick = () => pywebview.api.close();
-  $('#okBtn').onclick = async () => { if (voiceChanged()) await pywebview.api.voice(voiceOn); await pywebview.api.save(values()); pywebview.api.close(); };
+  $('#okBtn').onclick = async () => { await townDone(); if (voiceChanged()) await pywebview.api.voice(voiceOn); await pywebview.api.save(values()); pywebview.api.close(); };
 }
 showPhrases();  // opened as a file: the mock-up's phrases
 window.addEventListener('pywebviewready', startLive);

@@ -21,6 +21,11 @@ Special" can run Pick on Julie without the name giving it away. The file holds
 the shared parts at the top (Source names, birthdays, the text size: one account,
 one family) and `profiles` {name: the rest}, with `everyday` naming the one
 Windows runs. A file from before profiles becomes a single profile called Home.
+
+The weather and the news (Ben, 25 Dec 2026), both on by default. The town, the place Open-Meteo
+found for it and the units are shared, one house, one town; `units` "" means from the town's
+country. Per profile: `weather`, `weather_days` (highs, or highs and lows), `rain_chart`,
+`weather_at` (left and right sit beside the photo, top and bottom over it), `news` and `news_at`.
 The show and the Today line work on one profile at a time, flattened (`flat`).
 """
 import json
@@ -32,12 +37,19 @@ EFFECTS = ("fade", "slide", "drift", "prints", "wipe", "split", "clock", "zoom",
 SHOW = ("everything", "people", "people_and_scenery")
 FLAT_DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption": True, "show": "everything",
             "source": False, "sources": {}, "on_this_day": False, "otd_every": 7, "otd_linger": 15,
-            "birthdays": {}, "text_size": 0.8, "rules": [rules_mod.rule_to_dict(r) for r in rules_mod.DEFAULT_RULES]}
+            "birthdays": {}, "text_size": 0.8, "rules": [rules_mod.rule_to_dict(r) for r in rules_mod.DEFAULT_RULES],
+            "weather": True, "weather_days": "highs", "rain_chart": True, "weather_at": "right",
+            "news": True, "news_at": "bottom", "town": "", "place": None, "units": ""}
 SHOW_NAMES = {"everything": "Everything", "people": "People", "people_and_scenery": "People and scenery"}
 HOLD_MIN, HOLD_MAX = 3, 120
 EVERY_MIN, EVERY_MAX = 2, 100
 TEXT_MIN, TEXT_MAX = 0.6, 1.4  # the settings window's text, changed with Ctrl and the wheel (Ben, 27 Nov 2026)
-SHARED = ("sources", "birthdays", "text_size")
+WEATHER_DAYS = ("highs", "highs_lows")
+WEATHER_AT = ("left", "right", "top", "bottom")
+NEWS_AT = ("top", "bottom")
+UNITS = ("", "celsius", "fahrenheit")  # "": from the town's country (weather.units_for)
+TOWN_MAX = 80
+SHARED = ("sources", "birthdays", "text_size", "town", "place", "units")  # one house, one town
 PROFILE_KEYS = tuple(k for k in FLAT_DEFAULTS if k not in SHARED)
 FIRST_PROFILE = "Home"
 FIRST_SEEDED = ("Christmas", "Halloween", "Guy Fawkes Night", "Easter weekend")  # the pre-built rules before April Fools
@@ -107,7 +119,7 @@ def clean_flat(raw):
             s["hold"] = int(raw.get("hold", s["hold"]))
         except (TypeError, ValueError):
             pass
-        for k in ("backdrop", "caption", "source", "on_this_day"):
+        for k in ("backdrop", "caption", "source", "on_this_day", "weather", "rain_chart", "news"):
             if k in raw:
                 s[k] = bool(raw[k])
         for k in ("otd_every", "otd_linger"):
@@ -129,11 +141,32 @@ def clean_flat(raw):
             pass
         if raw.get("show") in SHOW:
             s["show"] = raw["show"]
+        for k, allowed in (("weather_days", WEATHER_DAYS), ("weather_at", WEATHER_AT), ("news_at", NEWS_AT), ("units", UNITS)):
+            if raw.get(k) in allowed:
+                s[k] = raw[k]
+        if isinstance(raw.get("town"), str):
+            s["town"] = " ".join(raw["town"].split())[:TOWN_MAX]
+        s["place"] = clean_place(raw.get("place"))
     s["hold"] = max(HOLD_MIN, min(HOLD_MAX, s["hold"]))
     s["otd_linger"] = max(HOLD_MIN, min(HOLD_MAX, s["otd_linger"]))
     s["otd_every"] = max(EVERY_MIN, min(EVERY_MAX, s["otd_every"]))
     s["text_size"] = max(TEXT_MIN, min(TEXT_MAX, s["text_size"]))
     return s
+
+
+def clean_place(p):
+    """The town as weather.find_place found it, or None: a position to two decimal places, a name."""
+    if not isinstance(p, dict):
+        return None
+    try:
+        lat, lon = round(float(p["lat"]), 2), round(float(p["lon"]), 2)
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180) or not str(p.get("name") or "").strip():
+        return None
+    return {"name": str(p["name"]).strip()[:TOWN_MAX], "admin1": str(p.get("admin1") or "")[:TOWN_MAX],
+            "country": str(p.get("country") or "")[:TOWN_MAX], "country_code": str(p.get("country_code") or "")[:2].upper(),
+            "lat": lat, "lon": lon}
 
 
 DEFAULTS = clean({})

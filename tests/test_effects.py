@@ -76,4 +76,4 @@ def test_settings_text_starts_at_eighty_percent_and_ctrl_wheel_keeps_it(tmp_path
     assert s["text_size"] == 1.1 and s["profiles"]["Home"]["hold"] == 12  # the rest of the settings untouched
     assert "html.live { zoom: var(--z, 1); }" in CARD and "calc(100vh / var(--z, 1))" in CARD
     assert "if (!e.ctrlKey || !document.body.classList.contains('live')) return;" in CARD
-    assert "text_size: textSize };" in CARD  # OK keeps it too, rather than putting it back to the default
+    assert "text_size: textSize," in CARD  # OK keeps it too, rather than putting it back to the default

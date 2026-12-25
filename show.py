@@ -388,8 +388,9 @@ class Api:
     window attribute had pywebview serialising the browser until the recursion
     limit)."""
 
-    def __init__(self, feeder, settings, wait=15, note=None, front=None, turn=None):
+    def __init__(self, feeder, settings, wait=15, note=None, front=None, turn=None, weather=None, news=None):
         self._feeder = feeder
+        self._outside = {"weather": weather, "news": news}  # weather.Forecast and news.News, or None when off
         self._turn = turn  # photo id -> its turn now (turn_photo)
         self._settings = settings
         self._wait = wait
@@ -432,6 +433,24 @@ class Api:
 
     def quit(self):
         self._on_quit()
+
+    def _from_outside(self, what):
+        source = self._outside.get(what)
+        if source is None:
+            return None
+        try:
+            return source.now()
+        except Exception as e:
+            self._feeder.log(f"{what}: {type(e).__name__}: {e}")
+            return None
+
+    def weather(self):
+        """What the page draws for the weather, or None: off, no town, or nothing fresh to hand (weather.py)."""
+        return self._from_outside("weather")
+
+    def news(self):
+        """{source, headlines}, or None (news.py)."""
+        return self._from_outside("news")
 
     def turn(self, photo_id):
         """R in the show: a quarter turn clockwise for the photo on screen, remembered. None if it failed."""
@@ -539,6 +558,20 @@ def keep_awake():
         return False
 
 
+def outside(settings, log=None, weather_path=None, news_path=None):
+    """The weather and the news for a show, as the profile asks: (weather.Forecast or None, news.News or None).
+    No weather without a town Settings found."""
+    import news as news_mod
+    import weather as weather_mod
+    forecast = None
+    place = settings.get("place")
+    if settings.get("weather") and place:
+        unit = settings.get("units") or weather_mod.units_for(place.get("country_code"))
+        forecast = weather_mod.Forecast(weather_path or paths.WEATHER, place, unit, log=log)
+    headlines = news_mod.News(news_path or paths.NEWS, log=log) if settings.get("news") else None
+    return forecast, headlines
+
+
 def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=None, profile=None,
         who=(), rule_name=None, voice=False, now_path=None, until=None):
     """Open the screensaver and block until it quits: the everyday profile, or the one named,
@@ -573,8 +606,9 @@ def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=N
         pass
     feeder.start()
     refresh_in_background(db, photos_dir, open_amazon, log)
+    forecast, headlines = outside(settings, log)
     api = Api(feeder, settings, note=lambda item: note_showing(now_path, what, item), front=to_front if voice else None,
-              turn=lambda photo_id: turn_photo(db, photos_dir, photo_id))
+              turn=lambda photo_id: turn_photo(db, photos_dir, photo_id), weather=forecast, news=headlines)
     window = webview.create_window("256bit7", file_url(PAGE), js_api=api, fullscreen=fullscreen,
                                    frameless=True, background_color="#000000")
     api._on_quit = window.destroy

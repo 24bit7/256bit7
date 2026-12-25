@@ -174,6 +174,18 @@ class ConfigApi:
         settings_mod.save(values, self._p["settings"])
         return True
 
+    def find_town(self, text):
+        """The Town box, looked up when it changes: {place, line, units} or {place: None, error}."""
+        import weather
+        try:
+            place = weather.find_place(text)
+        except Exception as e:
+            self._log(f"find_town: {type(e).__name__}: {e}")
+            return {"place": None, "error": "Couldn't reach Open-Meteo. Check the internet and try again."}
+        if not place:
+            return {"place": None, "error": "Not found. Try the nearest big town."}
+        return {"place": place, "line": weather.place_line(place), "units": weather.units_for(place["country_code"])}
+
     def text_size(self, size):
         """Ctrl and the wheel: kept at once, so it holds even if the window is cancelled."""
         s = settings_mod.load(self._p["settings"])

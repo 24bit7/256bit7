@@ -18,6 +18,16 @@ def asked_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def no_weather_or_news_online(monkeypatch):
+    """The weather and the news (kept.py) never reach the internet from a test."""
+    import kept
+
+    def offline(url, params=None):
+        raise OSError(f"a test tried to fetch {url}")
+    monkeypatch.setattr(kept, "http_get", offline)
+
+
+@pytest.fixture(autouse=True)
 def no_pauses(monkeypatch):
     """The refresh paces its group searches; the tests need not wait."""
     import photos
