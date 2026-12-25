@@ -9,7 +9,7 @@ Early days. What works today, from the command line:
 - Keep someone off the screen: name their face group in Amazon Photos with "skip" in it (skip1, skip2 and so on). A photo is skipped when its only named faces are Skip ones; with one of your people named in it too, it still shows.
 - Keep only a rolling hundred megabytes of screen-sized copies, about four hundred photos, so a small disk is fine and there's an hour of show if Amazon is down.
 - Pick photos at random, leaning away from ones shown lately, with rules by date, person and tag.
-- Run the show full screen: fade, slide, drift, and prints piling on a table, with a blurred backdrop and the date. Any key, click or real mouse move ends it, except R.
+- Run the show full screen: fade, slide, drift, and prints piling on a table, with a blurred backdrop and the date. Any key, click or real mouse move ends it, except R, which turns a sideways photo, and the left and right arrows, which step back through the last twenty photos and on again.
 - A photo on its side? Press R while it's showing and it turns a quarter turn. Your PC remembers, so it's the right way up from then on. Amazon itself isn't touched.
 - A settings window: tick the effects you want from thirteen (several shuffle, a different one on every photo), the hold time, backdrop and date, whose account a photo came from before the date ("Jo: 25 December 2023"), On This Day (a photo from today's date in an earlier year every so many photos, held a little longer, "Three years ago today"), whether to show everything, only photos with people in them, or people and scenery, Refresh Now, Sign In and Out, Preview.
 

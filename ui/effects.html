@@ -134,7 +134,7 @@
 <div id="stage"></div>
 <div id="table"></div>
 <div id="caption"></div>
-<div id="help">Keys: 1 to 4 pick the first effects, space pauses, right arrow skips, B backdrop, C caption, F full screen</div>
+<div id="help">Keys: 1 to 4 pick the first effects, space pauses, left and right arrows step back and on, B backdrop, C caption, F full screen</div>
 <div id="bar">
   <button data-fx="fade" class="active">Fade <span class="key">1</span></button>
   <button data-fx="slide-fx">Slide <span class="key">2</span></button>
@@ -249,8 +249,35 @@ async function next(immediate) {
     p = PHOTOS[idx];
   }
   last = p;
+  remember(p);
   if (fx === 'prints') dropPrint(p); else showSlide(p);
   schedule();
+}
+
+// Left and Right (Ben, 25 Dec 2026: "sometimes the kids want to see a photo again that just popped up").
+// Left steps back through the last twenty photos, as they were shown, look and turn included; a photo gone
+// back to stays up for a minute, then the show carries on with new photos. Right steps forward again through
+// the ones gone back over, and from the newest brings the next photo now. Neither ends the show.
+const HISTORY = 20, BACK_HOLD = 60000;
+let shown = [], backAt = null;  // the photos shown, newest last; the index of the one gone back to, or null
+function remember(p) {
+  shown.push(p);
+  if (shown.length > HISTORY) shown.shift();
+  backAt = null;
+}
+function showAgain(i) {
+  backAt = i; last = shown[i];
+  if (fx === 'prints') dropPrint(last); else showSlide(last);
+  if (live.on && last.id) pywebview.api.showing(last.id);  // so who's this names the photo on screen
+  schedule();
+}
+function stepBack() {
+  const from = backAt === null ? shown.length - 1 : backAt;
+  if (from > 0) showAgain(from - 1);
+}
+function stepOn() {
+  if (backAt !== null && backAt < shown.length - 1) showAgain(backAt + 1);
+  else next();
 }
 
 function note(msg) { if (window.pywebview) pywebview.api.log(msg); }
@@ -287,7 +314,7 @@ async function dressed(p) {
 }
 
 // R turns the photo on screen a quarter turn clockwise, and the PC remembers it (Ben, 28 Nov 2026).
-// The one key that doesn't end the show.
+// One of the three keys that don't end the show, with Left and Right.
 let turning = false;
 async function turnLast() {
   if (turning || !last || !last.id) return;
@@ -297,6 +324,8 @@ async function turnLast() {
     if (turn === null || turn === undefined) return;
     const p = await dressed(Object.assign({}, last, { src: last.plain || last.src, turn }));
     last = p;
+    const i = backAt === null ? shown.length - 1 : backAt;
+    if (i >= 0) shown[i] = p;  // so stepping back to it shows it turned
     if (fx === 'prints') dropPrint(p); else showSlide(p);
     schedule();
   } finally {
@@ -449,7 +478,7 @@ function placePrint(w, h) {
 
 function schedule() {
   clearTimeout(timer);
-  const ms = last && last.linger ? last.linger * 1000 : holdMs();
+  const ms = backAt !== null ? BACK_HOLD : last && last.linger ? last.linger * 1000 : holdMs();
   if (!paused) timer = setTimeout(() => next(), ms);
 }
 
@@ -479,17 +508,23 @@ function togglePause() {
   schedule();
 }
 
-// Live, any input ends the show: a key (but R, which turns the photo), a click, or the mouse moving more than a nudge.
+// Live, any input ends the show: a key (but R, which turns the photo, and Left and Right), a click, or the mouse moving more than a nudge.
 let moved = 0, lastX = null, lastY = null;
 function quitLive() { if (live.on) { live.on = false; clearTimeout(timer); pywebview.api.quit(); } }
 document.addEventListener('mousedown', () => quitLive());
 document.addEventListener('keydown', e => {
   if (live.on && e.key.toLowerCase() === 'r') { e.preventDefault(); if (!e.repeat) turnLast(); return; }
+  if (live.on && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault();
+    if (!e.repeat) (e.key === 'ArrowLeft' ? stepBack : stepOn)();
+    return;
+  }
   if (live.on || body.classList.contains('live')) { quitLive(); return; }
   if (e.key === '1') setFx('fade'); else if (e.key === '2') setFx('slide-fx');
   else if (e.key === '3') setFx('drift'); else if (e.key === '4') setFx('prints');
   else if (e.key === ' ') { e.preventDefault(); togglePause(); }
-  else if (e.key === 'ArrowRight') next();
+  else if (e.key === 'ArrowRight') stepOn();
+  else if (e.key === 'ArrowLeft') stepBack();
   else if (e.key.toLowerCase() === 'b') toggleBackdrop();
   else if (e.key.toLowerCase() === 'c') toggleCaption();
   else if (e.key.toLowerCase() === 'f') document.getElementById('fsBtn').click();

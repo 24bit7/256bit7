@@ -263,3 +263,84 @@ def test_the_page_says_the_years_in_words():
         p.wait_for("typeof yearsAgo === 'function'")
         got = p.eval("[1, 3, 6, 21].map(yearsAgo)")
     assert got == ["A year ago today", "Three years ago today", "Six years ago today", "Twenty one years ago today"]
+
+
+# ---- Left and Right in the show (Ben, 25 Dec 2026): the kids want to see a photo again
+
+def test_showing_notes_a_photo_the_page_stepped_back_to(lib):
+    """Who's this names the photo on screen, so Left tells the PC which one it brought back."""
+    noted = []
+    feeder = Feeder(lib, lambda: None)
+    api = Api(feeder, {}, wait=0.1, note=noted.append)
+    for i in range(3):
+        feeder.ready.put({"src": f"file:///{i}.jpg", "taken": None, "name": str(i), "id": f"p{i}", "people": [f"Kid {i}"]})
+        api.next()
+    assert [n["id"] for n in noted] == ["p0", "p1", "p2"]
+    assert api.showing("p1") is True and noted[-1]["people"] == ["Kid 1"]
+    assert api.showing("gone") is False and noted[-1]["id"] == "p1", "a photo it no longer has changes nothing"
+    for i in range(3, 3 + show.RECENT):
+        feeder.ready.put({"src": f"file:///{i}.jpg", "taken": None, "name": str(i), "id": f"p{i}"})
+        api.next()
+    assert api.showing("p0") is False, "only the recent ones are kept"
+
+
+ARROWS_API = """<script>
+window.calls = { next: 0, quit: 0, showing: [], delays: [] };
+const realTimeout = window.setTimeout;
+window.setTimeout = (f, ms, ...a) => { calls.delays.push(ms); return realTimeout(f, ms === 60000 ? 400 : ms, ...a); };
+window.pywebview = { api: {
+  settings: async () => ({ effects: ['fade'], hold: 30, backdrop: false, caption: false, source: false }),
+  next: async () => { calls.next++; return { src: '__PHOTO__', id: 'p' + calls.next, taken: null, people: [] }; },
+  showing: async id => { calls.showing.push(id); return true; },
+  quit: async () => { calls.quit++; },
+  log: async () => null,
+  hide_cursor: async () => null,
+} };
+addEventListener('load', () => dispatchEvent(new Event('pywebviewready')));
+</script>"""
+
+
+def test_left_and_right_step_through_the_show_and_a_photo_gone_back_to_holds_a_minute(tmp_path):
+    import edge
+    if not edge.available():
+        pytest.skip("needs Microsoft Edge")
+    from pathlib import Path
+    from PIL import Image
+    ui = Path(__file__).resolve().parent.parent / "ui"
+    Image.new("RGB", (200, 100), (40, 90, 160)).save(tmp_path / "wide.jpg")
+    page = (ui / "effects.html").read_text(encoding="utf-8")
+    fake = ARROWS_API.replace("__PHOTO__", (tmp_path / "wide.jpg").as_uri())
+    (tmp_path / "show.html").write_text(page.replace("<head>", f'<head><base href="{ui.as_uri()}/">' + fake, 1), encoding="utf-8")
+    key = "document.dispatchEvent(new KeyboardEvent('keydown', {key: '%s'}))"
+    with edge.Page((tmp_path / "show.html").as_uri()) as p:
+        p.wait_for("calls.next === 1 && last && last.id === 'p1'")
+        for n in (2, 3, 4):  # Right at the newest brings the next photo now
+            p.eval(key % "ArrowRight")
+            p.wait_for(f"last.id === 'p{n}'", 5)
+        p.eval(key % "ArrowLeft")
+        assert p.eval("[last.id, backAt, calls.delays.includes(60000)]") == ["p3", 2, True], "back one, held a minute"
+        p.eval(key % "ArrowLeft")
+        p.eval(key % "ArrowLeft")
+        p.eval(key % "ArrowLeft")
+        assert p.eval("last.id") == "p1", "no further back than the first"
+        p.eval(key % "ArrowRight")
+        assert p.eval("[last.id, calls.next]") == ["p2", 4], "Right steps forward through the ones gone back over"
+        assert p.eval("calls.showing") == ["p3", "p2", "p1", "p2"], "the PC hears which photo is on screen"
+        assert p.eval("calls.quit") == 0, "neither arrow ends the show"
+        p.wait_for("last.id === 'p5' && backAt === null", 5)  # the minute's up: the show carries on with a new photo
+        # the page sets other timers too (an old slide's removal, the cursor), so look for the hold among them
+        assert p.eval("calls.delays.lastIndexOf(30000) > calls.delays.lastIndexOf(60000)"), "and back to the usual hold"
+        p.eval(key % "x")
+        p.wait_for("calls.quit === 1", 5)
+
+
+def test_the_page_keeps_twenty_photos_to_step_back_through():
+    import edge
+    if not edge.available():
+        pytest.skip("needs Microsoft Edge")
+    from pathlib import Path
+    page = Path(__file__).resolve().parent.parent / "ui" / "effects.html"
+    with edge.Page(page.as_uri()) as p:
+        p.wait_for("typeof remember === 'function'")
+        got = p.eval("shown = []; for (let i = 1; i <= 25; i++) remember({ id: 'p' + i }); [shown.length, shown[0].id, shown.at(-1).id]")
+    assert got == [20, "p6", "p25"]

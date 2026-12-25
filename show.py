@@ -377,6 +377,9 @@ def to_front(user32=None, pid=None, title="256bit7"):
         return False
 
 
+RECENT = 40  # photos the page may step back to: its twenty, and room for the ones a phone's look skipped
+
+
 class Api:
     """What the page can call: pywebview exposes the public methods.
 
@@ -392,6 +395,7 @@ class Api:
         self._wait = wait
         self._on_quit = lambda: None
         self._note = note or (lambda item: None)  # what's on screen, for who's this
+        self._recent = []  # the photos handed to the page, newest last, for showing() (Left in the show)
         self._front = front  # a show Alexa started comes to the front (to_front)
 
     def settings(self):
@@ -407,11 +411,24 @@ class Api:
             item = stamp(item, self._feeder.asked_look(), getattr(self._feeder, "asked_person", lambda: None)())
             if item is not None:
                 break  # else a photo with no face, picked before a look was asked for: the next one
+        self._recent = (self._recent + [item])[-RECENT:]
         try:
             self._note(item)
         except Exception as e:
             self._feeder.log(f"now showing not noted: {e}")
         return item
+
+    def showing(self, photo_id):
+        """Left or Right in the show brought back a photo it had shown: note it again, so who's this
+        names the photo on screen. False if it's no longer among the recent ones."""
+        for item in reversed(self._recent):
+            if str(item.get("id")) == str(photo_id):
+                try:
+                    self._note(item)
+                except Exception as e:
+                    self._feeder.log(f"now showing not noted: {e}")
+                return True
+        return False
 
     def quit(self):
         self._on_quit()
