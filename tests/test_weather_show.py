@@ -288,3 +288,21 @@ def test_a_headline_types_itself_out_and_a_long_one_wraps_whole(tmp_path):
         assert not p.eval("newsBox.classList.contains('typing')")
     finally:
         p.close()
+
+
+def test_in_prints_the_column_goes_once_a_print_lands_in_it(tmp_path):
+    # Ben, 25 Dec 2026: "when the photos overlay ... the weather needs to disappear once it's in the way"
+    p = show_page(tmp_path, (400, 300), effects=["prints"])
+    try:
+        p.wait_for("prints.length === 1 && !!prints[0].rect", 10)
+        p.wait_for(ON % "weather", 5)  # the first print lands near the middle, clear of the column
+        p.eval("prints.push({rect: {l: 1460, t: 200, r: 1660, b: 400}}); printsFit(); true")  # just short of the strip and the tilt
+        assert p.eval(ON % "weather")
+        p.eval("prints.push({rect: {l: 1520, t: 600, r: 1720, b: 800}}); printsFit(); true")  # 230 pixels and the tilt
+        assert not p.eval(ON % "weather")
+        p.eval("prints.pop(); printsFit(); true")  # gone off the table: back
+        assert p.eval(ON % "weather")
+        p.eval("out.settings.weather_at = 'left'; prints.push({rect: {l: 240, t: 0, r: 500, b: 200}}); printsFit(); true")
+        assert not p.eval(ON % "weather"), "on the left too"
+    finally:
+        p.close()

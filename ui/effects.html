@@ -480,6 +480,14 @@ function fitOutside(w, h) {
   out.fits = !w || (W - shown) / 2 >= COLUMN;
   drawWeather();
 }
+// Prints (Ben, 25 Dec 2026: "the weather needs to disappear once it's in the way"): the pile spreads over the
+// whole table, so the column has room only until a print lands in its strip. Twenty pixels spare for the tilt.
+const TILT = 20;
+function printsFit() {
+  const W = window.innerWidth, at = out.settings.weather_at || 'right';
+  out.fits = !prints.some(p => p.rect && (at === 'left' ? p.rect.l < COLUMN + TILT : at === 'right' ? p.rect.r > W - COLUMN - TILT : false));
+  drawWeather();
+}
 async function fetchOutside() {
   const api = window.pywebview && pywebview.api;
   if (!api) return;
@@ -742,7 +750,7 @@ function dropPrint(p) {
   img.onerror = () => note('image failed: ' + p.src);
   const label = document.createElement('div'); label.className = 'note'; label.textContent = dateOf(p);
   d.append(img, label);
-  fitOutside(0, 0);  // Prints: the photos lie on a table, so the column always has room
+  printsFit();
   table.appendChild(d);
   img.onload = () => {
     const w = d.offsetWidth, h = d.offsetHeight;
@@ -750,6 +758,7 @@ function dropPrint(p) {
     d.style.left = spot.l + 'px';
     d.style.top = spot.t + 'px';
     d.rect = { l: spot.l, t: spot.t, r: spot.l + w, b: spot.t + h };
+    printsFit();
     requestAnimationFrame(() => d.classList.add('in'));
   };
   prints.push(d);
