@@ -76,6 +76,9 @@
   .sub { display: none; padding-left: 28px; }
   .sub.on { display: block; }
   .sub .row input.town { width: 190px; }
+  .skip .words { flex: none; max-width: 62%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+  #skipWords { display: contents; }  /* the words and the box wrap as one row */
+  .skip .chip b { font-weight: 400; margin-left: 4px; }
   .sub .row input { width: 120px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: #1b1d22; color: var(--text); font: inherit; }
   .today { color: var(--dim); font-size: 12px; margin: 0 2px 8px; }
   .today b { color: var(--text); font-weight: 500; }
@@ -189,6 +192,7 @@
       <div class="row pick" data-switch="news"><span class="tick on">✓</span><span class="lbl">News<small>A BBC News headline, a new one with each photo. N hides or shows it while the show is on.</small></span></div>
       <div id="newsSub" class="sub on">
         <div class="row"><span class="lbl">Where</span><span class="seg" id="newsAt"><button data-at="top">Top</button><button data-at="bottom" class="on">Bottom</button></span></div>
+        <div class="row skip"><span class="lbl">Skip<small>Headlines with any of these words are left out.</small></span><span class="words"><span id="skipWords"></span><input id="skipAdd" placeholder="Add a word" maxlength="40"></span></div>
       </div>
       <div class="row pick" data-switch="borders"><span class="tick">✓</span><span class="lbl">Borders<small>Round the screen on a rule's days and on birthdays: lights at Christmas, cobwebs at Halloween, fireworks on Guy Fawkes Night, eggs at Easter, bunting and balloons on a birthday. Each rule picks its own under Rules.</small></span></div>
       <div class="row pick" data-switch="source"><span class="tick">✓</span><span class="lbl">Source<small>Whose account the photo came from, before the date: "Jo: 25 December 2023". Name them below.</small></span></div>
@@ -381,7 +385,7 @@ function flatValues() {
            otd_linger: Number($('#otdLinger').value) || 15, birthdays: birthdaysValue(), rules: rulesValue(), text_size: textSize,
            weather: isOn($('[data-switch=weather]')), weather_days: segValue('#weatherDays', 'days'),
            rain_chart: isOn($('[data-switch=rain_chart]')), weather_at: segValue('#weatherAt', 'at'),
-           news: isOn($('[data-switch=news]')), news_at: segValue('#newsAt', 'at'), borders: isOn($('[data-switch=borders]')),
+           news: isOn($('[data-switch=news]')), news_at: segValue('#newsAt', 'at'), news_skip: [...skipWords], borders: isOn($('[data-switch=borders]')),
            town: $('#town').value.trim(), place: town.place, units: town.units };
 }
 
@@ -403,6 +407,8 @@ function fill(settings) {
   setSeg('#weatherDays', 'days', settings.weather_days || 'highs');
   setSeg('#weatherAt', 'at', settings.weather_at || 'right');
   setSeg('#newsAt', 'at', settings.news_at || 'bottom');
+  skipWords = Array.isArray(settings.news_skip) ? [...settings.news_skip] : ['Quiz', 'Watch'];
+  showSkip();
   showOutside();
 }
 
@@ -449,6 +455,24 @@ $('#town').addEventListener('keydown', e => { if (e.key === 'Enter') $('#town').
 document.querySelectorAll('#units button').forEach(b => b.onclick = () => { town.units = b.dataset.units; showUnits(); });
 for (const [box, key] of [['#weatherDays', 'days'], ['#weatherAt', 'at'], ['#newsAt', 'at']])
   document.querySelectorAll(box + ' button').forEach(b => b.onclick = () => setSeg(box, key, b.dataset[key]));
+
+// Skip (Ben, 25 Dec 2026): words that leave a headline out (news.py). Click one to remove it; type to add.
+let skipWords = ['Quiz', 'Watch'];
+function showSkip() {
+  $('#skipWords').replaceChildren(...skipWords.map((w, i) => {
+    const c = document.createElement('span'), x = document.createElement('b');
+    c.className = 'chip on'; c.title = 'Remove'; c.textContent = w + ' '; x.textContent = '×'; c.appendChild(x);
+    c.onclick = () => { skipWords.splice(i, 1); showSkip(); };
+    return c;
+  }));
+}
+function addSkip() {
+  const w = $('#skipAdd').value.split(/\s+/).filter(Boolean).join(' ');
+  $('#skipAdd').value = '';
+  if (w && !skipWords.some(x => x.toLowerCase() === w.toLowerCase())) { skipWords.push(w); showSkip(); }
+}
+$('#skipAdd').addEventListener('keydown', e => { if (e.key === 'Enter') addSkip(); });
+$('#skipAdd').addEventListener('change', addSkip);
 
 function fmt(n) { return n.toLocaleString('en-GB'); }
 

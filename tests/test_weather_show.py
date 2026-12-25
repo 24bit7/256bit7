@@ -47,6 +47,15 @@ def test_the_town_and_units_are_shared_and_the_rest_is_per_profile():
     assert (nana["weather_at"], nana["weather_days"], nana["news"], nana["units"]) == ("top", "highs_lows", True, "fahrenheit")
 
 
+def test_the_news_skips_quiz_and_watch_to_start_with_and_the_words_are_tidied():
+    assert clean_flat({})["news_skip"] == ["Quiz", "Watch"], "an old profile gets the two as well"
+    assert clean_flat({"news_skip": []})["news_skip"] == [], "both removed stays removed"
+    assert clean_flat({"news_skip": ["  sport  ", "Sport", "", 7, "x" * 60]})["news_skip"] == ["sport", "x" * 40]
+    assert clean_flat({"news_skip": "Quiz"})["news_skip"] == ["Quiz", "Watch"]
+    s = clean({"profiles": {"Home": {"news_skip": ["Sport"]}, "Nana": {}}})
+    assert flat(s, "Home")["news_skip"] == ["Sport"] and flat(s, "Nana")["news_skip"] == ["Quiz", "Watch"], "per profile"
+
+
 # ---- the show's side
 
 def test_no_weather_without_a_town_and_the_units_follow_the_country_unless_chosen(tmp_path):
@@ -60,6 +69,7 @@ def test_no_weather_without_a_town_and_the_units_follow_the_country_unless_chose
     assert made(place={**HOVE, "country_code": "US"}, units="celsius")[0].unit == "celsius", "the expat in Texas"
     assert made(place=HOVE, units="fahrenheit")[0].unit == "fahrenheit"
     assert made(place=HOVE, weather=False, news=False) == (None, None)
+    assert made()[1].skip == ["Quiz", "Watch"] and made(news_skip=["Sport"])[1].skip == ["Sport"]
 
 
 def test_the_page_gets_the_weather_and_news_or_none_and_never_an_error(tmp_path):
@@ -267,27 +277,51 @@ LONG = ("Watch: Royals attend Christmas Day church service at Sandringham as cro
         "to wish the family a happy Christmas and the King reads his message")
 
 
-def test_a_headline_types_itself_out_and_a_long_one_wraps_whole(tmp_path):
-    # Ben, 25 Dec 2026: "the news headlines don't have the type-out effect, and cut-off before they finish"
+def test_a_headline_types_itself_out_on_one_line_and_a_long_one_in_pieces(tmp_path):
+    # Ben, 25 Dec 2026: "the news headlines don't have the type-out effect, and cut-off before they finish",
+    # then "keep BBC headlines on one line, just retype the new line over the first line"
     p = show_page(tmp_path, (400, 300))
     try:
         feed = json.dumps({"source": "BBC News", "headlines": [LONG]})
         p.eval(f"pywebview.api.news = async () => ({feed}); out.news = {feed}; out.headline = -1; nextHeadline(); true")
+        parts = p.eval(f"pieces({json.dumps(LONG)})")
+        assert len(parts) == 2 and " ".join(parts) == LONG, "cut at a space into two pieces"
         p.eval("new Promise(r => setTimeout(r, 600))")
         part = p.eval("newsBox.querySelector('.done').textContent")
-        assert 0 < len(part) < len(LONG) and LONG.startswith(part), "typing, part way"
+        assert 0 < len(part) < len(parts[0]) and parts[0].startswith(part), "typing the first piece"
         assert p.eval("newsBox.classList.contains('typing')")
         assert p.eval("getComputedStyle(newsBox.querySelector('.rest')).color") == "rgba(0, 0, 0, 0)", "the rest laid out, unseen"
-        p.wait_for("!newsBox.classList.contains('typing')", 10)
-        assert p.eval("newsBox.querySelector('.done').textContent") == LONG
-        box = p.eval("(() => { const r = newsBox.getBoundingClientRect(); return [r.left, r.right, r.height, newsBox.scrollWidth <= newsBox.clientWidth]; })()")
+        one = "(() => { const r = newsBox.getBoundingClientRect(); return [r.left, r.right, r.height, newsBox.scrollWidth <= newsBox.clientWidth]; })()"
+        p.wait_for(f"newsBox.querySelector('.done').textContent === {json.dumps(parts[0])}", 10)
+        box = p.eval(one)
         assert box[0] >= 320 and box[1] <= 1600, "clear of the weather's column"
-        assert 50 < box[2] < 70 and box[3], "two whole lines, nothing cut off"
+        assert box[2] < 35 and box[3], "one line, nothing cut off"
+        assert p.eval("newsBox.classList.contains('typing')"), "held, then the next piece"
+        p.wait_for("!newsBox.classList.contains('typing')", 10)
+        assert p.eval("newsBox.querySelector('.done').textContent") == parts[1], "typed over the first"
+        box = p.eval(one)
+        assert box[2] < 35 and box[3] and box[0] >= 320 and box[1] <= 1600
+        assert p.eval("pieces('Short one')") == ["Short one"]
         # the minute's fresh feed brings the same headline: not typed again
         p.eval("showHeadline(); true")
         assert not p.eval("newsBox.classList.contains('typing')")
     finally:
         p.close()
+
+
+def test_the_skip_row_adds_and_removes_words(settings_page):
+    p = settings_page
+    p.eval(f"fill({json.dumps(settings_mod.flat(settings_mod.DEFAULTS))}); true")
+    chips = "[...document.querySelectorAll('#skipWords .chip')].map(c => c.firstChild.textContent.trim())"
+    assert p.eval(chips) == ["Quiz", "Watch"]
+    p.eval("const a = document.getElementById('skipAdd'); a.value = '  Sport  '; a.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'})); true")
+    p.eval("a.value = 'sport'; a.dispatchEvent(new Event('change')); true")
+    assert p.eval(chips) == ["Quiz", "Watch", "Sport"], "added once"
+    assert p.eval("a.value") == ""
+    p.eval("document.querySelectorAll('#skipWords .chip')[0].click(); true")
+    assert p.eval("flatValues().news_skip") == ["Watch", "Sport"]
+    p.eval(f"fill({json.dumps({**settings_mod.flat(settings_mod.DEFAULTS), 'news_skip': []})}); true")
+    assert p.eval(chips) == [] and p.eval("flatValues().news_skip") == []
 
 
 def test_in_prints_the_column_goes_once_a_print_lands_in_it(tmp_path):

@@ -571,7 +571,8 @@ def outside(settings, log=None, weather_path=None, news_path=None):
     if settings.get("weather") and place:
         unit = settings.get("units") or weather_mod.units_for(place.get("country_code"))
         forecast = weather_mod.Forecast(weather_path or paths.WEATHER, place, unit, log=log)
-    headlines = news_mod.News(news_path or paths.NEWS, log=log) if settings.get("news") else None
+    headlines = (news_mod.News(news_path or paths.NEWS, log=log, skip=settings.get("news_skip") or ())
+                 if settings.get("news") else None)
     return forecast, headlines
 
 

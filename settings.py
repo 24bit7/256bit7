@@ -25,7 +25,8 @@ Windows runs. A file from before profiles becomes a single profile called Home.
 The weather and the news (Ben, 25 Dec 2026), both on by default. The town, the place Open-Meteo
 found for it and the units are shared, one house, one town; `units` "" means from the town's
 country. Per profile: `weather`, `weather_days` (highs, or highs and lows), `rain_chart`,
-`weather_at` (left and right sit beside the photo, top and bottom over it), `news` and `news_at`.
+`weather_at` (left and right sit beside the photo, top and bottom over it), `news`, `news_at` and
+`news_skip`, words that leave a headline out, Quiz and Watch to start with (news.py).
 `borders` (Ben, 25 Dec 2026, off by default, per profile) draws a rule's or a birthday's border
 round the screen (rules.BORDERS).
 The show and the Today line work on one profile at a time, flattened (`flat`).
@@ -41,7 +42,7 @@ FLAT_DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption
             "source": False, "sources": {}, "on_this_day": False, "otd_every": 7, "otd_linger": 15,
             "birthdays": {}, "text_size": 0.8, "rules": [rules_mod.rule_to_dict(r) for r in rules_mod.DEFAULT_RULES],
             "weather": True, "weather_days": "highs", "rain_chart": True, "weather_at": "right",
-            "news": True, "news_at": "bottom", "borders": False, "town": "", "place": None, "units": ""}
+            "news": True, "news_at": "bottom", "news_skip": ["Quiz", "Watch"], "borders": False, "town": "", "place": None, "units": ""}
 SHOW_NAMES = {"everything": "Everything", "people": "People", "people_and_scenery": "People and scenery"}
 HOLD_MIN, HOLD_MAX = 3, 120
 EVERY_MIN, EVERY_MAX = 2, 100
@@ -49,6 +50,7 @@ TEXT_MIN, TEXT_MAX = 0.6, 1.4  # the settings window's text, changed with Ctrl a
 WEATHER_DAYS = ("highs", "highs_lows")
 WEATHER_AT = ("left", "right", "top", "bottom")
 NEWS_AT = ("top", "bottom")
+SKIP_MAX, WORD_MAX = 30, 40  # news_skip: how many words, and how long each
 UNITS = ("", "celsius", "fahrenheit")  # "": from the town's country (weather.units_for)
 TOWN_MAX = 80
 SHARED = ("sources", "birthdays", "text_size", "town", "place", "units")  # one house, one town
@@ -146,6 +148,13 @@ def clean_flat(raw):
         for k, allowed in (("weather_days", WEATHER_DAYS), ("weather_at", WEATHER_AT), ("news_at", NEWS_AT), ("units", UNITS)):
             if raw.get(k) in allowed:
                 s[k] = raw[k]
+        if isinstance(raw.get("news_skip"), list):  # a list, even empty: the starting two may have been removed
+            words = []
+            for w in raw["news_skip"]:
+                w = " ".join(str(w).split())[:WORD_MAX] if isinstance(w, str) else ""
+                if w and w.lower() not in (x.lower() for x in words):
+                    words.append(w)
+            s["news_skip"] = words[:SKIP_MAX]
         if isinstance(raw.get("town"), str):
             s["town"] = " ".join(raw["town"].split())[:TOWN_MAX]
         s["place"] = clean_place(raw.get("place"))

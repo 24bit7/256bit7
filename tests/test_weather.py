@@ -159,8 +159,25 @@ FEED = b"""<?xml version="1.0" encoding="UTF-8"?>
 
 def test_the_top_ten_headlines_in_order(tmp_path):
     got = news.headlines(FEED)
-    assert got[:3] == ["First story", "Second story", "Story 3"] and len(got) == 10
+    assert got[:3] == ["First story", "Second story", "Story 3"] and len(got) == 19, "up to thirty kept, for skipping"
     with pytest.raises(ValueError):
         news.headlines(b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><rss></rss>')
     n = news.News(tmp_path / "news.json", get=lambda url: FEED, background=False)
-    assert n.now() == {"source": "BBC News", "headlines": got}
+    assert n.now() == {"source": "BBC News", "headlines": got[:10]}
+
+
+SKIPPY = ["Watch: The King's Christmas message in full", "Christmas truce ends", "Watchdog fines bank",
+          "Quiz of the Year 2026, Part 1: Why did this boxer lose his hair?", "Storm WATCH for the north"] + [f"Story {i}" for i in range(10)]
+
+
+def test_headlines_with_a_skip_word_are_left_out_and_ten_still_shown(tmp_path):
+    # Ben, 25 Dec 2026: "remove quiz and watch ... neither are useful"
+    assert news.shown(SKIPPY, ["Quiz", "Watch"]) == ["Christmas truce ends", "Watchdog fines bank"] + [f"Story {i}" for i in range(8)]
+    assert news.shown(SKIPPY, []) == SKIPPY[:10], "no words: nothing skipped"
+    assert news.shown(SKIPPY, ["  christmas   truce "]) [0] == "Watch: The King's Christmas message in full", "a phrase, spaces tidied"
+    assert "Christmas truce ends" not in news.shown(SKIPPY, ["christmas truce"])
+    feed = b"<rss><channel>" + b"".join(b"<item><title>%s</title></item>" % t.encode() for t in SKIPPY) + b"</channel></rss>"
+    n = news.News(tmp_path / "news.json", get=lambda url: feed, background=False, skip=["Quiz", "Watch"])
+    assert n.now()["headlines"][:2] == ["Christmas truce ends", "Watchdog fines bank"] and len(n.now()["headlines"]) == 10
+    n.skip = []  # the words are checked each time, so a change needs no new fetch
+    assert n.now()["headlines"][0] == SKIPPY[0]

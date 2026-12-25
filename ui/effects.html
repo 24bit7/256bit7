@@ -162,10 +162,12 @@
   #weather.strip .day > span:first-child { font-size: 16px; }
   #weather.strip .day svg { width: 38px; height: 38px; margin: 6px 0; }
   #weather.strip h3.five { display: none; }
-  /* The headline types itself out (Ben, 25 Dec 2026). The whole of it is laid out from the start, the
-     untyped part see-through, so the lines don't shift as it types; a long one takes a second line. */
+  /* The headline types itself out (Ben, 25 Dec 2026). The whole line is laid out from the start, the
+     untyped part see-through, so it doesn't shift as it types. Always one line: a long headline is typed
+     in pieces, each over the last (typeHeadline). */
   #news { left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 640px); text-align: center;
-    line-height: 1.3; font-size: 22px; letter-spacing: .01em; bottom: 26px; }
+    line-height: 1.3; font-size: 22px; letter-spacing: .01em; bottom: 26px; white-space: nowrap; overflow: hidden; }
+  #news .measure { position: absolute; visibility: hidden; white-space: pre; }
   #news .rest { color: transparent; text-shadow: none; }
   #news.typing .rest { border-left: 2px solid #fff; margin-left: -2px; animation: caret 900ms steps(1) infinite; }
   @keyframes caret { 50% { border-left-color: transparent; } }
@@ -459,17 +461,46 @@ function showHeadline() {
   if (list[out.headline] !== out.typed) typeHeadline(list[out.headline]);  // the minute's fresh feed doesn't retype it
   placeNews();
 }
+const HOLD_MS = 1500;  // a long headline's first piece stays this long before the next is typed over it
+function pieces(text) {
+  // the headline cut at spaces into pieces that each fit the line beside the source
+  // measured in spans added to the box and taken away again, so what's showing isn't touched
+  const src = document.createElement('span'), measure = document.createElement('span');
+  src.className = 'src measure'; src.textContent = out.news.source; measure.className = 'measure';
+  newsBox.append(src, measure);
+  const room = (parseFloat(getComputedStyle(newsBox).maxWidth) || window.innerWidth - 640)
+    - src.offsetWidth - parseFloat(getComputedStyle(src).marginRight) - 4;
+  const fits = t => { measure.textContent = t; return measure.offsetWidth <= room; };
+  const cut = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const longer = line ? line + ' ' + word : word;
+    if (!line || fits(longer)) line = longer;
+    else { cut.push(line); line = word; }
+  }
+  cut.push(line);
+  src.remove(); measure.remove();
+  return cut;
+}
 function typeHeadline(text) {
   out.typed = text;
   clearInterval(typing);
-  newsBox.innerHTML = `<span class="src">${esc(out.news.source)}</span><span class="done"></span><span class="rest">${esc(text)}</span>`;
-  const done = newsBox.querySelector('.done'), rest = newsBox.querySelector('.rest');
-  let n = 0;
+  const parts = pieces(text);
+  let part = 0, n = 0, wait = 0, done, rest;
+  const lay = () => {
+    newsBox.innerHTML = `<span class="src">${esc(out.news.source)}</span><span class="done"></span><span class="rest">${esc(parts[part])}</span>`;
+    done = newsBox.querySelector('.done'); rest = newsBox.querySelector('.rest');
+  };
+  lay();
   newsBox.classList.add('typing');
   typing = setInterval(() => {
+    if (wait) { if (--wait === 0) { part++; n = 0; lay(); } return; }
+    const piece = parts[part];
     n++;
-    done.textContent = text.slice(0, n); rest.textContent = text.slice(n);
-    if (n >= text.length) { clearInterval(typing); newsBox.classList.remove('typing'); }
+    done.textContent = piece.slice(0, n); rest.textContent = piece.slice(n);
+    if (n < piece.length) return;
+    if (part + 1 < parts.length) wait = Math.round(HOLD_MS / TYPE_MS);
+    else { clearInterval(typing); newsBox.classList.remove('typing'); }
   }, TYPE_MS);
 }
 function nextHeadline() { out.headline++; showHeadline(); }  // a new one with each new photo
