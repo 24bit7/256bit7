@@ -294,42 +294,55 @@ LONG = ("Watch: Royals attend Christmas Day church service at Sandringham as cro
         "to wish the family a happy Christmas and the King reads his message")
 
 
-def test_a_headline_types_out_and_a_long_one_slides_left_under_the_name(tmp_path):
-    # Ben, 25 Dec 2026: "the news headlines don't have the type-out effect, and cut-off before they finish",
-    # then 26 Dec: "if the 'BBC News' didn't move, and the line once completed along it's initial length then
-    # scrolled left into the 'BBC News' prefix while the remainder of the text typed out"
-    p = show_page(tmp_path, (400, 300))
+def test_a_headline_appears_whole_and_a_long_one_pans_smoothly_under_the_name(tmp_path):
+    # Ben, 26 Dec 2026: "I think we need to remove the typing effect ... keep the prefix in the same place,
+    # and the headline pans from left to right in a smooth motion"
+    p = show_page(tmp_path, (400, 300), hold=12)
     name = "newsBox.querySelector('.src').getBoundingClientRect().left"
-    box = "(() => { const r = newsBox.getBoundingClientRect(); return [r.left, r.right, r.height]; })()"
-    shown = "(() => { const l = newsBox.querySelector('.line').getBoundingClientRect(), d = newsBox.querySelector('.done').getBoundingClientRect(); return [d.left < l.left, d.right <= l.right + 1, l.right - d.right]; })()"
+    shown = "(() => { const l = newsBox.querySelector('.line').getBoundingClientRect(), d = newsBox.querySelector('.text').getBoundingClientRect(); return [d.left, l.left, d.right, l.right]; })()"
     try:
         short = json.dumps({"source": "Sky News", "headlines": ["Short one"]})
         p.eval(f"pywebview.api.news = async () => ({short}); out.news = {short}; out.headline = -1; nextHeadline(); true")
-        p.wait_for("!newsBox.classList.contains('typing')", 10)
+        assert p.eval("newsBox.querySelector('.text').textContent") == "Short one", "whole, at once"
         at = p.eval(name)
-        assert p.eval("newsBox.querySelector('.src').textContent") == "Sky News", "the source's own name"
-        assert p.eval("newsBox.querySelector('.line').classList.contains('scrolled')") is False, "a short one doesn't move"
-        assert p.eval(shown)[0] is False
+        assert p.eval("newsBox.querySelector('.src').textContent") == "Sky News"
+        p.eval("new Promise(r => setTimeout(r, 2000))")
+        assert p.eval("out.pan") is None and p.eval("getComputedStyle(newsBox.querySelector('.text')).transform") == "none", "a short one never moves"
         feed = json.dumps({"source": "BBC News", "headlines": [LONG]})
         p.eval(f"pywebview.api.news = async () => ({feed}); out.news = {feed}; out.headline = -1; nextHeadline(); true")
-        p.eval("new Promise(r => setTimeout(r, 600))")
-        part = p.eval("newsBox.querySelector('.done').textContent")
-        assert 0 < len(part) < len(LONG) and LONG.startswith(part), "typing, part way"
-        assert p.eval("newsBox.classList.contains('typing')") and not p.eval("newsBox.querySelector('.line').classList.contains('scrolled')")
+        assert p.eval("newsBox.querySelector('.text').textContent") == LONG, "whole, no typing"
+        assert not p.eval("newsBox.querySelector('.caret')")
+        over, ms = p.eval("[out.pan.over, out.pan.ms]")
+        assert over > 400 and abs(ms - over / 70 * 1000) < 2, "about seventy pixels a second"
+        assert ms <= 12000 - 1500 - 1000, "done a second before the next photo"
+        start = p.eval(shown)
+        assert abs(start[0] - start[1]) < 1, "the start showing first"
+        p.eval("new Promise(r => setTimeout(r, 1000))")
+        assert p.eval(shown)[0] == start[0], "a moment's wait before it moves"
+        p.eval("new Promise(r => setTimeout(r, 1500 + %d / 2))" % (ms - 1000))
+        mid = p.eval(shown)[0]
+        assert start[0] - over * 0.75 < mid < start[0] - over * 0.25, "half way through the glide, about half way along"
         assert abs(p.eval(name) - at) < 1, "the name stays put"
-        p.wait_for("newsBox.querySelector('.line').classList.contains('scrolled')", 10)
-        assert p.eval("newsBox.classList.contains('typing')"), "full, and still typing as it slides"
-        p.wait_for("!newsBox.classList.contains('typing')", 10)
-        assert p.eval("newsBox.querySelector('.done').textContent") == LONG
-        p.eval("new Promise(r => setTimeout(r, 200))")  # the last slide
-        start_hidden, end_shown, gap = p.eval(shown)
-        assert start_hidden and end_shown and gap < 12, "slid left: the start under the name, the last word showing at the end"
-        assert abs(p.eval(name) - at) < 1, "the name still hasn't moved"
-        left, right, height = p.eval(box)
-        assert left >= 320 and right <= 1600 and height < 35, "one line, clear of the weather's column"
-        # the minute's fresh feed brings the same headline: not typed again
+        p.eval("new Promise(r => setTimeout(r, %d))" % (ms / 2 + 300))
+        left, line_left, right, line_right = p.eval(shown)
+        assert left < line_left and abs((line_right - 4) - right) < 2, "ends with the last word showing at the end"
+        assert p.eval("newsBox.querySelector('.line').classList.contains('panned')")
+        # the minute's fresh feed brings the same headline: not started again
         p.eval("showHeadline(); true")
-        assert not p.eval("newsBox.classList.contains('typing')")
+        assert p.eval(shown)[0] == left
+    finally:
+        p.close()
+
+
+def test_a_short_hold_glides_faster_to_finish_before_the_next_photo(tmp_path):
+    p = show_page(tmp_path, (400, 300), hold=5)
+    try:
+        feed = json.dumps({"source": "BBC News", "headlines": [LONG]})
+        p.eval(f"out.news = {feed}; out.headline = -1; nextHeadline(); true")
+        over, ms = p.eval("[out.pan.over, out.pan.ms]")
+        assert ms == 5000 - 1500 - 1000 and over / ms * 1000 > 70, "faster, just enough"
+        p.eval("last = {linger: 15}; out.put = null; showHeadline(); true")
+        assert p.eval("out.pan.ms") == round(p.eval("out.pan.over") / 70 * 1000), "an On This Day photo's longer hold: the easy pace"
     finally:
         p.close()
 
@@ -345,29 +358,11 @@ def test_the_headline_sits_level_with_the_date_with_or_without_a_border(tmp_path
         p = show_page(tmp_path, (400, 300), caption=True, **extra)
         try:
             p.wait_for(ON % "news" + " && " + ON % "caption" + (" && document.body.classList.contains('framed')" if framed else ""), 10)
-            p.wait_for("!newsBox.classList.contains('typing')", 10)
             date = p.eval(f"{BASELINE}(document.getElementById('caption'))")
             line = p.eval(f"{BASELINE}(newsBox.querySelector('.text'))")
             assert abs(date - line) < 1, (framed, date, line)
         finally:
             p.close()
-
-
-def test_once_the_line_is_full_it_types_at_half_speed(tmp_path):
-    # Ben, 26 Dec 2026: "It also needs to slow down when it hits the end and continues, it looks like it rushes"
-    p = show_page(tmp_path, (400, 300))
-    try:
-        feed = json.dumps({"source": "BBC News", "headlines": [LONG]})
-        p.eval(f"pywebview.api.news = async () => ({feed}); out.news = {feed}; out.headline = -1; nextHeadline(); true")
-        count = "newsBox.querySelector('.done').textContent.length"
-        p.wait_for(f"{count} >= 5", 5)
-        a = p.eval(count); p.eval("new Promise(r => setTimeout(r, 600))"); typing = p.eval(count) - a
-        p.wait_for("newsBox.querySelector('.line').classList.contains('scrolled')", 10)
-        a = p.eval(count); p.eval("new Promise(r => setTimeout(r, 600))"); sliding = p.eval(count) - a
-        assert typing >= 12 and sliding <= typing * 0.65 and sliding >= 5, (typing, sliding)
-        assert p.eval("getComputedStyle(newsBox.querySelector('.text')).transitionDuration") == "0.066s", "each slide runs into the next"
-    finally:
-        p.close()
 
 
 def test_the_shade_is_a_fade_by_default_a_band_or_none_and_follows_the_news(tmp_path):

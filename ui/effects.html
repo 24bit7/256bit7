@@ -162,17 +162,14 @@
   #weather.strip .day > span:first-child { font-size: 16px; }
   #weather.strip .day svg { width: 38px; height: 38px; margin: 6px 0; }
   #weather.strip h3.five { display: none; }
-  /* The headline types itself out (Ben, 25 Dec 2026), on one line with the source's name fixed at its left;
-     once the line is full the text slides left under the name as the rest types (Ben, 26 Dec 2026). */
+  /* The headline (Ben, 25 and 26 Dec 2026): one line, the source's name fixed at its left. It fades in whole;
+     one too long for the line waits, then pans in one smooth glide until its end shows (putHeadline). */
   #news { left: 50%; transform: translateX(-50%); width: calc(100vw - 640px); display: flex; align-items: baseline;
     line-height: 1.3; font-size: 22px; letter-spacing: .01em; bottom: 26px; white-space: nowrap; }
   #news .line { flex: 1; min-width: 0; overflow: hidden; }
-  #news .line.scrolled { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px); mask-image: linear-gradient(to right, transparent 0, #000 28px); }
-  #news .text { display: inline-block; transition: transform 90ms linear; }
-  #news .line.scrolled .text { transition-duration: 66ms; }  /* SLIDE_MS: each letter's slide runs into the next */
-  #news .caret { display: inline-block; width: 0; height: 1em; vertical-align: -.12em; border-left: 2px solid transparent; }
-  #news.typing .caret { border-left-color: #fff; animation: caret 900ms steps(1) infinite; }
-  @keyframes caret { 50% { border-left-color: transparent; } }
+  #news .line.panned { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px); mask-image: linear-gradient(to right, transparent 0, #000 28px); }
+  #news .text { display: inline-block; will-change: transform; animation: headIn 350ms ease; }
+  @keyframes headIn { from { opacity: 0; } }
   /* The shade behind it (Ben, 26 Dec 2026): a fade from the screen's edge, or a soft band behind the line */
   #shade { position: fixed; pointer-events: none; opacity: 0; transition: opacity 600ms ease; }
   #shade.on { opacity: 1; }
@@ -473,34 +470,33 @@ function placeNews() {
   shadeBox.style.bottom = at === 'bottom' ? edgeAt + 'px' : 'auto';
   shadeBox.classList.toggle('on', on && !!shade);
 }
-const TYPE_MS = 33;  // about thirty letters a second: most headlines in two or three seconds
-const SLIDE_MS = 66;  // half that once the line is full and sliding, so it glides rather than rushes (Ben, 26 Dec 2026)
-let typing = null;
+const PAN_WAIT = 1500, PAN_SPEED = 70, PAN_SPARE = 1000;  // ms before it moves, pixels a second, ms left before the next photo
+const PAN_EASE = 'cubic-bezier(.3, 0, .7, 1)';  // steady, with a gentle start and stop
+let panning = null;
 function showHeadline() {
   const list = out.news && out.news.headlines;
   if (!list || !list.length) { placeNews(); return; }
   out.headline = ((out.headline % list.length) + list.length) % list.length;
-  if (list[out.headline] !== out.typed) typeHeadline(list[out.headline]);  // the minute's fresh feed doesn't retype it
+  if (list[out.headline] !== out.put) putHeadline(list[out.headline]);  // the minute's fresh feed doesn't start it again
   placeNews();
 }
-function typeHeadline(text) {
-  // the source's name stays put; once the line is full the text slides left under it as the rest types
-  out.typed = text;
-  clearInterval(typing);
-  newsBox.innerHTML = `<span class="src">${esc(out.news.source)}</span><span class="line"><span class="text"><span class="done"></span><span class="caret"></span></span></span>`;
-  const line = newsBox.querySelector('.line'), words = newsBox.querySelector('.text'), done = newsBox.querySelector('.done');
-  let n = 0, rest = 0;
-  newsBox.classList.add('typing');
-  typing = setInterval(() => {
-    if (line.classList.contains('scrolled') && (rest += TYPE_MS) < SLIDE_MS) return;
-    rest = 0;
-    n++;
-    done.textContent = text.slice(0, n);
-    const over = Math.max(0, words.offsetWidth - line.clientWidth + 4);
-    words.style.transform = over ? `translateX(${-over}px)` : '';
-    line.classList.toggle('scrolled', over > 0);
-    if (n >= text.length) { clearInterval(typing); newsBox.classList.remove('typing'); }
-  }, TYPE_MS);
+function photoHold() { return last && last.linger ? last.linger * 1000 : holdMs(); }
+function putHeadline(text) {
+  // whole, at once; one too long for the line pans after a moment, finishing a second before the next photo
+  out.put = text;
+  clearTimeout(panning);
+  newsBox.innerHTML = `<span class="src">${esc(out.news.source)}</span><span class="line"><span class="text">${esc(text)}</span></span>`;
+  const line = newsBox.querySelector('.line'), words = newsBox.querySelector('.text');
+  const over = Math.ceil(words.offsetWidth - line.clientWidth) + 4;
+  out.pan = null;
+  if (over <= 4) return;
+  const ms = Math.round(Math.max(1000, Math.min(over / PAN_SPEED * 1000, photoHold() - PAN_WAIT - PAN_SPARE)));
+  out.pan = { over, ms };
+  panning = setTimeout(() => {
+    line.classList.add('panned');
+    words.style.transition = `transform ${ms}ms ${PAN_EASE}`;
+    words.style.transform = `translateX(${-over}px)`;
+  }, PAN_WAIT);
 }
 function nextHeadline() { out.headline++; showHeadline(); }  // a new one with each new photo
 function fitOutside(w, h) {
