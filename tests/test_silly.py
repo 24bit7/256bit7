@@ -181,7 +181,7 @@ def test_silly_js_is_wired_into_the_show_and_r_is_handled_before_any_key_ends_it
     page = (UI / "effects.html").read_text(encoding="utf-8")
     assert '<script src="silly.js"></script>' in page
     keys = page[page.index("document.addEventListener('keydown'"):]
-    assert keys.index("e.key.toLowerCase() === 'r'") < keys.index("quitLive()")
+    assert keys.index("e.key.toLowerCase() === 'r'") < keys.index("quitLive(")
 
 
 @needs_edge
