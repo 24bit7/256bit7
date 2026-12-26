@@ -334,6 +334,42 @@ def test_a_headline_types_out_and_a_long_one_slides_left_under_the_name(tmp_path
         p.close()
 
 
+BASELINE = """(el => { const s = document.createElement('span'); s.style.cssText = 'display:inline-block;width:0;height:0';
+    el.appendChild(s); const y = s.getBoundingClientRect().bottom; s.remove(); return y; })"""
+
+
+def test_the_headline_sits_level_with_the_date_with_or_without_a_border(tmp_path):
+    # Ben, 26 Dec 2026: "it needs to go up slightly so it's inline with the date"
+    for framed in (False, True):
+        extra = {"item": {"border": "christmas", "taken": "2022-06-03T10:00:00Z"}, "borders": True} if framed else {"item": {"taken": "2022-06-03T10:00:00Z"}}
+        p = show_page(tmp_path, (400, 300), caption=True, **extra)
+        try:
+            p.wait_for(ON % "news" + " && " + ON % "caption" + (" && document.body.classList.contains('framed')" if framed else ""), 10)
+            p.wait_for("!newsBox.classList.contains('typing')", 10)
+            date = p.eval(f"{BASELINE}(document.getElementById('caption'))")
+            line = p.eval(f"{BASELINE}(newsBox.querySelector('.text'))")
+            assert abs(date - line) < 1, (framed, date, line)
+        finally:
+            p.close()
+
+
+def test_once_the_line_is_full_it_types_at_half_speed(tmp_path):
+    # Ben, 26 Dec 2026: "It also needs to slow down when it hits the end and continues, it looks like it rushes"
+    p = show_page(tmp_path, (400, 300))
+    try:
+        feed = json.dumps({"source": "BBC News", "headlines": [LONG]})
+        p.eval(f"pywebview.api.news = async () => ({feed}); out.news = {feed}; out.headline = -1; nextHeadline(); true")
+        count = "newsBox.querySelector('.done').textContent.length"
+        p.wait_for(f"{count} >= 5", 5)
+        a = p.eval(count); p.eval("new Promise(r => setTimeout(r, 600))"); typing = p.eval(count) - a
+        p.wait_for("newsBox.querySelector('.line').classList.contains('scrolled')", 10)
+        a = p.eval(count); p.eval("new Promise(r => setTimeout(r, 600))"); sliding = p.eval(count) - a
+        assert typing >= 12 and sliding <= typing * 0.65 and sliding >= 5, (typing, sliding)
+        assert p.eval("getComputedStyle(newsBox.querySelector('.text')).transitionDuration") == "0.066s", "each slide runs into the next"
+    finally:
+        p.close()
+
+
 def test_the_shade_is_a_fade_by_default_a_band_or_none_and_follows_the_news(tmp_path):
     # Ben, 26 Dec 2026: "the text would look better behind a background ... a fade to a darker colour",
     # then "I like both, include as an option, A/B/None etc. let's go with A by default"

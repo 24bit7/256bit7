@@ -169,6 +169,7 @@
   #news .line { flex: 1; min-width: 0; overflow: hidden; }
   #news .line.scrolled { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px); mask-image: linear-gradient(to right, transparent 0, #000 28px); }
   #news .text { display: inline-block; transition: transform 90ms linear; }
+  #news .line.scrolled .text { transition-duration: 66ms; }  /* SLIDE_MS: each letter's slide runs into the next */
   #news .caret { display: inline-block; width: 0; height: 1em; vertical-align: -.12em; border-left: 2px solid transparent; }
   #news.typing .caret { border-left-color: #fff; animation: caret 900ms steps(1) infinite; }
   @keyframes caret { 50% { border-left-color: transparent; } }
@@ -457,7 +458,8 @@ function placeNews() {
   const at = s.news_at === 'top' ? 'top' : 'bottom';
   // with the weather's strip at the same edge, the headline sits just inside it
   const strip = weatherBox.classList.contains('on') && weatherBox.classList.contains(at) && weatherBox.classList.contains('strip');
-  const edge = border.kind ? border.band + 16 : 24;  // inside a border, when there is one
+  // level with the date (#caption, twenty-eight up, Ben, 26 Dec 2026), and inside a border when there is one
+  const edge = border.kind ? border.band + 16 : 26;
   const gap = strip ? weatherBox.offsetHeight + edge + 18 : edge + 2;
   newsBox.style.top = at === 'top' ? gap + 'px' : 'auto';
   newsBox.style.bottom = at === 'bottom' ? gap + 'px' : 'auto';
@@ -472,6 +474,7 @@ function placeNews() {
   shadeBox.classList.toggle('on', on && !!shade);
 }
 const TYPE_MS = 33;  // about thirty letters a second: most headlines in two or three seconds
+const SLIDE_MS = 66;  // half that once the line is full and sliding, so it glides rather than rushes (Ben, 26 Dec 2026)
 let typing = null;
 function showHeadline() {
   const list = out.news && out.news.headlines;
@@ -486,9 +489,11 @@ function typeHeadline(text) {
   clearInterval(typing);
   newsBox.innerHTML = `<span class="src">${esc(out.news.source)}</span><span class="line"><span class="text"><span class="done"></span><span class="caret"></span></span></span>`;
   const line = newsBox.querySelector('.line'), words = newsBox.querySelector('.text'), done = newsBox.querySelector('.done');
-  let n = 0;
+  let n = 0, rest = 0;
   newsBox.classList.add('typing');
   typing = setInterval(() => {
+    if (line.classList.contains('scrolled') && (rest += TYPE_MS) < SLIDE_MS) return;
+    rest = 0;
     n++;
     done.textContent = text.slice(0, n);
     const over = Math.max(0, words.offsetWidth - line.clientWidth + 4);

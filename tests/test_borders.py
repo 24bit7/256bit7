@@ -99,7 +99,7 @@ def test_with_borders_off_or_no_rule_running_there_is_none(tmp_path):
         try:
             p.eval("new Promise(r => setTimeout(r, 1500))")
             assert not p.eval(ON % "frame") and not p.eval("document.body.classList.contains('framed')")
-            assert p.eval("newsBox.style.bottom") == "26px"
+            assert p.eval("newsBox.style.bottom") == "28px", "level with the date"
         finally:
             p.close()
 
