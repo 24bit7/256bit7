@@ -78,6 +78,15 @@ def test_api_quit_calls_the_window(lib):
     assert called == [True]
 
 
+def test_api_quit_logs_what_ended_the_show(lib):
+    # Ben, 26 Dec 2026: two shows closed by themselves with nothing in the log to say why
+    said = []
+    api = Api(Feeder(lib, lambda: None, log=said.append), {})
+    api.quit("the mouse")
+    api.quit()
+    assert said == ["quit: the mouse", "quit: asked"]
+
+
 def test_refresh_is_due_after_a_day(lib):
     assert refresh_due(lib)  # never refreshed
     lib.refresh(FakeAmazon([node(1)]))
@@ -344,3 +353,86 @@ def test_the_page_keeps_twenty_photos_to_step_back_through():
         p.wait_for("typeof remember === 'function'")
         got = p.eval("shown = []; for (let i = 1; i <= 25; i++) remember({ id: 'p' + i }); [shown.length, shown[0].id, shown.at(-1).id]")
     assert got == [20, "p6", "p25"]
+
+
+class FakeScreen:
+    """user32's display modes: `saved` is the mode Windows has saved, `modes` what the screen offers."""
+
+    def __init__(self, saved, modes, refuse=False):
+        self.saved, self.modes, self.refuse = saved, modes, refuse
+        self.now = saved
+        self.changes = []
+
+    def EnumDisplaySettingsW(self, device, i, ref):
+        d = ref._obj
+        if i in (show.ENUM_CURRENT, show.ENUM_SAVED):
+            mode = self.now if i == show.ENUM_CURRENT else self.saved
+        elif 0 <= i < len(self.modes):
+            mode = self.modes[i]
+        else:
+            return 0
+        d.dmPelsWidth, d.dmPelsHeight, d.dmDisplayFrequency = mode
+        return 1
+
+    def ChangeDisplaySettingsExW(self, device, ref, hwnd, flags, param):
+        mode = None if ref is None else (ref._obj.dmPelsWidth, ref._obj.dmPelsHeight, ref._obj.dmDisplayFrequency)
+        self.changes.append((mode, flags))
+        if self.refuse:
+            return -1
+        self.now = mode or self.saved
+        return 0
+
+
+TV = (4096, 2160, 29)
+TV_MODES = [(1920, 1080, 30), (1920, 1080, 60), (3840, 2160, 30), TV]
+
+
+def test_a_slow_screen_runs_the_show_at_1080p_sixty_and_goes_back_after():
+    # Ben, 26 Dec 2026: the TV at 4K can only run at twenty-nine, and the crawl moved in steps;
+    # "it looks good but do I have to sacrifice the resolution? ... when not in screen saver"
+    said = []
+    screen = FakeScreen(TV, TV_MODES)
+    back = show.smooth_screen(screen, said.append)
+    assert screen.now == (1920, 1080, 60)
+    assert screen.changes == [((1920, 1080, 60), 0)], "flags 0: for now, never saved"
+    back()
+    assert screen.now == TV and screen.changes[-1] == (None, 0), "Windows' own saved mode back"
+    assert said == ["screen: 1920 by 1080 at 60 for the show, from 4096 by 2160 at 29", "screen: back to 4096 by 2160 at 29"]
+
+
+def test_a_quick_screen_or_one_without_1080p_sixty_is_left_alone():
+    said = []
+    quick = FakeScreen((2560, 1440, 60), [(1920, 1080, 60), (2560, 1440, 60)])
+    assert show.smooth_screen(quick, said.append) is None and quick.changes == []
+    old = FakeScreen((3840, 2160, 30), [(1920, 1080, 30), (3840, 2160, 30)])
+    assert show.smooth_screen(old, said.append) is None and old.changes == []
+    refused = FakeScreen(TV, TV_MODES, refuse=True)
+    assert show.smooth_screen(refused, said.append) is None and refused.now == TV
+    assert said == ["screen: left at 3840 by 2160 at 30, it doesn't offer 1920 by 1080 at 60",
+                    "screen: left at 4096 by 2160 at 29, the change was refused (-1)"]
+    assert show.smooth_screen(object(), said.append) is None and said[-1].startswith("screen: left as it was")
+
+
+def test_after_a_show_that_crashed_the_next_one_still_puts_4k_back():
+    screen = FakeScreen(TV, TV_MODES)
+    screen.now = (1920, 1080, 60)  # the last show never put it back
+    back = show.smooth_screen(screen)
+    back()
+    assert screen.now == TV
+
+
+def test_the_show_puts_the_screen_back_even_when_it_fails(monkeypatch, tmp_path):
+    import sys
+    import types
+    went = []
+    monkeypatch.setattr(show, "smooth_screen", lambda log=None: lambda: went.append("back"))
+    boom = types.SimpleNamespace(create_window=lambda *a, **k: types.SimpleNamespace(destroy=lambda: None),
+                                 start=lambda **k: (_ for _ in ()).throw(RuntimeError("webview died")))
+    monkeypatch.setitem(sys.modules, "webview", boom)
+    monkeypatch.setattr(show, "Library", lambda *a: types.SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(show, "Feeder", lambda *a, **k: types.SimpleNamespace(start=lambda: None, stop=types.SimpleNamespace(set=lambda: None), log=lambda m: None))
+    monkeypatch.setattr(show, "refresh_in_background", lambda *a: None)
+    monkeypatch.setattr(show, "outside", lambda *a, **k: (None, None))
+    with pytest.raises(RuntimeError):
+        show.run({"effects": ["fade"]}, tmp_path / "db", tmp_path, lambda: None, now_path=tmp_path / "now.json")
+    assert went == ["back"]

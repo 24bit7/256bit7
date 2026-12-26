@@ -180,7 +180,7 @@
   #shade.band { left: 50%; transform: translateX(-50%); width: calc(100vw - 520px); height: 54px; border-radius: 27px;
     background: rgba(8,10,16,.6); filter: blur(2px);
     -webkit-mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent); }
-  #news .src { flex: none; font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: .75; margin-right: 12px; }
+  #news .src { flex: none; text-align: right; transition: opacity 300ms ease; font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: .75; margin-right: 12px; }
   /* Borders (Ben, 25 Dec 2026): round the whole screen on a rule's days or a birthday, under the
      weather and the news, while the Borders setting is on. The date and the headline step inside. */
   #frame { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1200ms ease; }
@@ -478,17 +478,37 @@ function showHeadline() {
   if (list && list.length && !crawl) startCrawl();
   placeNews();
 }
+function newsNames() { return (out.news && (out.news.names || [out.news.source])) || []; }
+function headlineAt(i) { const h = out.news.headlines[i]; return typeof h === 'string' ? { source: out.news.source, text: h } : h; }
+function nameRoom(src) {
+  // as wide as the longest ticked name, so the crawl starts in the same place whoever's headline it is
+  const now = src.textContent; let w = 0; src.style.width = "";
+  for (const n of newsNames()) { src.textContent = n; w = Math.max(w, src.scrollWidth); }
+  src.textContent = now; src.style.width = Math.ceil(w) + 'px';
+}
+function setName(src, name) {
+  // Ben, 26 Dec 2026: several sources, the name fixed on the left, fading across as each headline comes in
+  if (src.dataset.name === name) return;
+  const first = !src.dataset.name; src.dataset.name = name;
+  if (first) { src.textContent = name; return; }
+  src.style.opacity = 0;
+  setTimeout(() => { src.textContent = src.dataset.name; src.style.opacity = ''; }, 300);
+}
 function startCrawl() {
   // runs on its own, not with the photos: one headline crosses in about the time of two or three photos
-  newsBox.innerHTML = `<span class="src">${esc(out.news.source)}</span><span class="line">\u200b</span>`;
-  const line = newsBox.querySelector('.line');
-  crawl = { line, timer: null };
+  newsBox.innerHTML = `<span class="src"></span><span class="line">\u200b</span>`;
+  const line = newsBox.querySelector('.line'), src = newsBox.querySelector('.src');
+  crawl = { line, src, timer: null, names: '' };
   const send = () => {
     const list = out.news && out.news.headlines;
     if (!list || !list.length) { crawl.timer = setTimeout(send, 1000); return; }
+    const names = newsNames().join('|');
+    if (names !== crawl.names) { crawl.names = names; nameRoom(src); }
     out.headline = (((out.headline + 1) % list.length) + list.length) % list.length;  // the fresh feed may be shorter
+    const h = headlineAt(out.headline);
+    setName(src, h.source);
     const item = document.createElement('span');
-    item.className = 'item'; item.textContent = list[out.headline];
+    item.className = 'item'; item.textContent = h.text;
     line.appendChild(item);
     const W = line.clientWidth, w = item.offsetWidth;
     item.animate([{ transform: `translateX(${W}px)` }, { transform: `translateX(${-w}px)` }],
@@ -878,8 +898,8 @@ function togglePause() {
 
 // Live, any input ends the show: a key (but R, which turns the photo, Left and Right, W and N), a click, or the mouse moving more than a nudge.
 let moved = 0, lastX = null, lastY = null;
-function quitLive() { if (live.on) { live.on = false; clearTimeout(timer); pywebview.api.quit(); } }
-document.addEventListener('mousedown', () => quitLive());
+function quitLive(why) { if (live.on) { live.on = false; clearTimeout(timer); pywebview.api.quit(why || ''); } }
+document.addEventListener('mousedown', () => quitLive('a click'));
 document.addEventListener('keydown', e => {
   if (live.on && e.key.toLowerCase() === 'r') { e.preventDefault(); if (!e.repeat) turnLast(); return; }
   if (live.on && (e.key.toLowerCase() === 'w' || e.key.toLowerCase() === 'n')) {
@@ -892,7 +912,7 @@ document.addEventListener('keydown', e => {
     if (!e.repeat) (e.key === 'ArrowLeft' ? stepBack : stepOn)();
     return;
   }
-  if (live.on || body.classList.contains('live')) { quitLive(); return; }
+  if (live.on || body.classList.contains('live')) { quitLive(`the ${e.key} key`); return; }
   if (e.key === '1') setFx('fade'); else if (e.key === '2') setFx('slide-fx');
   else if (e.key === '3') setFx('drift'); else if (e.key === '4') setFx('prints');
   else if (e.key === ' ') { e.preventDefault(); togglePause(); }
@@ -917,7 +937,7 @@ document.addEventListener('mousemove', e => {
   if (!body.classList.contains('live')) return wake();
   if (lastX !== null) moved += Math.abs(e.clientX - lastX) + Math.abs(e.clientY - lastY);
   lastX = e.clientX; lastY = e.clientY;
-  if (moved > 24) quitLive();
+  if (moved > 24) quitLive('the mouse');
 });
 if (PHOTOS.length) { wake(); setFx('fade'); }
 </script>

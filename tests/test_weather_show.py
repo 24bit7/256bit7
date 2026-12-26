@@ -11,7 +11,7 @@ import settings as settings_mod
 import show
 import news
 import weather
-from settings import clean, clean_flat, flat
+from settings import FLAT_DEFAULTS, clean, clean_flat, flat
 from show import Api, Feeder
 from test_weather import NOON, forecast
 
@@ -51,11 +51,15 @@ def test_the_town_and_units_are_shared_and_the_rest_is_per_profile():
 def test_news_from_the_bbc_with_a_fade_and_each_source_keeps_its_own_skip_words():
     # Ben, 26 Dec 2026: "Filters should only apply to each news source", Fade by default, the four plus three US ones
     s = clean_flat({})
-    assert (s["news_from"], s["news_shade"], s["news_skips"]) == ("bbc", "fade", {"bbc": ["Quiz*", "Watch*"]})
+    assert (s["news_from"], s["news_shade"], s["news_skips"]) == (["bbc"], "fade", {"bbc": ["Quiz*", "Watch*"]})
     assert list(news.SOURCES) == ["bbc", "sky", "aljazeera", "rnz", "nyt", "cbs", "nbc"]
     for k in news.SOURCES:
-        assert clean_flat({"news_from": k})["news_from"] == k
-    assert clean_flat({"news_from": "cnn", "news_shade": "black"})["news_from"] == "bbc"
+        assert clean_flat({"news_from": k})["news_from"] == [k], "one source, as before, carries over"
+    assert clean_flat({"news_from": "cnn", "news_shade": "black"})["news_from"] == ["bbc"]
+    assert clean_flat({"news_from": ["rnz", "bbc", "cnn"]})["news_from"] == ["bbc", "rnz"], "several (Ben, 26 Dec 2026)"
+    assert clean_flat({"news_from": []})["news_from"] == ["bbc"], "never none"
+    a, b = clean_flat({}), clean_flat({}); a["news_from"].append("sky")
+    assert b["news_from"] == ["bbc"] and FLAT_DEFAULTS["news_from"] == ["bbc"], "each gets its own list"
     assert clean_flat({"news_shade": "black"})["news_shade"] == "fade"
     assert [clean_flat({"news_shade": v})["news_shade"] for v in ("band", "none")] == ["band", "none"]
     skips = clean_flat({"news_skips": {"bbc": [], "sky": ["  live  ", "Live", "", 7, "*", "x" * 60], "cnn": ["x"]}})["news_skips"]
@@ -65,8 +69,8 @@ def test_news_from_the_bbc_with_a_fade_and_each_source_keeps_its_own_skip_words(
     whole = clean({"news_skips": {"sky": ["Live*"]}, "profiles": {"Home": {"news_from": "sky"}, "Nana": {"news_shade": "band"}}})
     assert "news_skips" not in whole["profiles"]["Home"], "shared, not per profile"
     home, nana = flat(whole, "Home"), flat(whole, "Nana")
-    assert (home["news_from"], home["news_skips"]["sky"]) == ("sky", ["Live*"])
-    assert (nana["news_from"], nana["news_shade"], nana["news_skips"]["sky"]) == ("bbc", "band", ["Live*"])
+    assert (home["news_from"], home["news_skips"]["sky"]) == (["sky"], ["Live*"])
+    assert (nana["news_from"], nana["news_shade"], nana["news_skips"]["sky"]) == (["bbc"], "band", ["Live*"])
 
 
 # ---- the show's side
@@ -82,11 +86,13 @@ def test_no_weather_without_a_town_and_the_units_follow_the_country_unless_chose
     assert made(place={**HOVE, "country_code": "US"}, units="celsius")[0].unit == "celsius", "the expat in Texas"
     assert made(place=HOVE, units="fahrenheit")[0].unit == "fahrenheit"
     assert made(place=HOVE, weather=False, news=False) == (None, None)
-    bbc = made()[1]
+    bbc, = made()[1].desks
     assert (bbc.source, bbc.name, bbc.skip) == ("bbc", "BBC News", ["Quiz*", "Watch*"])
-    sky = made(news_from="sky", news_skips={"bbc": ["Quiz*"], "sky": ["Live*"]})[1]
+    sky, = made(news_from="sky", news_skips={"bbc": ["Quiz*"], "sky": ["Live*"]})[1].desks
     assert (sky.source, sky.name, sky.skip, sky.kept.key) == ("sky", "Sky News", ["Live*"], news.SOURCES["sky"][1])
-    assert made(news_from="rnz")[1].skip == [], "a source with no words skips nothing"
+    assert made(news_from="rnz")[1].desks[0].skip == [], "a source with no words skips nothing"
+    both = made(news_from=["sky", "bbc"], news_skips={"bbc": ["Quiz*"], "sky": ["Live*"]})[1].desks
+    assert [(d.source, d.skip) for d in both] == [("bbc", ["Quiz*"]), ("sky", ["Live*"])], "several, each with its own words"
 
 
 def test_the_page_gets_the_weather_and_news_or_none_and_never_an_error(tmp_path):
@@ -332,6 +338,28 @@ def test_headlines_crawl_in_from_the_right_one_at_a_time_and_leave_under_the_nam
         p.close()
 
 
+def test_several_sources_take_turns_and_the_name_swaps_without_moving_the_crawl(tmp_path):
+    # Ben, 26 Dec 2026: several sources, "A, fixed": the name stays on the left and changes with each headline
+    p = show_page(tmp_path, (500, 300))
+    try:
+        feed = json.dumps({"names": ["BBC News", "New York Times"], "headlines": [
+            {"source": "BBC News", "text": "First from the BBC"}, {"source": "New York Times", "text": "First from the Times"}]})
+        p.eval(f"pywebview.api.news = async () => ({feed}); stopCrawl(); CRAWL.speed = 300; out.news = {feed}; out.headline = -1; showHeadline(); true")
+        src = "(() => { const r = newsBox.querySelector('.src').getBoundingClientRect(), l = newsBox.querySelector('.line').getBoundingClientRect(); return [newsBox.querySelector('.src').textContent, r.width, l.left]; })()"
+        name, width, start = p.eval(src)
+        assert name == "BBC News"
+        wide = p.eval("(() => { const s = document.createElement('span'); s.className = 'src'; s.textContent = 'New York Times'; newsBox.appendChild(s); const w = s.scrollWidth; s.remove(); return w; })()")
+        assert abs(width - wide) <= 1, "room for the longest name from the start"
+        p.wait_for("newsBox.querySelector('.src').textContent === 'New York Times'", 15)
+        name, width2, start2 = p.eval(src)
+        assert (width2, start2) == (width, start), "the crawl starts in the same place whoever's headline it is"
+        assert p.eval("[...newsBox.querySelectorAll('.item')].pop().textContent") == "First from the Times"
+        p.wait_for("newsBox.querySelector('.src').textContent === 'BBC News'", 15)
+        assert p.eval(src)[1:] == [width, start], "and back"
+    finally:
+        p.close()
+
+
 BASELINE = """(el => { const s = document.createElement('span'); s.style.cssText = 'display:inline-block;width:0;height:0';
     el.appendChild(s); const y = s.getBoundingClientRect().bottom; s.remove(); return y; })"""
 
@@ -380,19 +408,28 @@ def test_the_shade_is_a_fade_by_default_a_band_or_none_and_follows_the_news(tmp_
         p.close()
 
 
-def test_settings_picks_the_source_and_shade_and_each_source_keeps_its_own_skip_words(settings_page):
+def test_settings_ticks_the_sources_and_shade_and_each_source_keeps_its_own_skip_words(settings_page):
+    # Ben, 26 Dec 2026: "can we not have multiple news sources?" Ticks, and the Skip row picks whose words
     p = settings_page
     p.eval(f"fill({json.dumps(settings_mod.flat(settings_mod.DEFAULTS))}); true")
     chips = "[...document.querySelectorAll('#skipWords .chip')].map(c => c.firstChild.textContent.trim())"
-    pick = "document.getElementById('newsFrom').value = '%s'; document.getElementById('newsFrom').dispatchEvent(new Event('change')); true"
-    assert p.eval("[...document.querySelectorAll('#newsFrom option')].map(o => [o.value, o.textContent])") == [[k, n] for k, (n, _) in news.SOURCES.items()]
+    tick = "document.querySelector('#newsFrom [data-source=%s]').click(); true"
+    pick = "document.getElementById('skipFrom').value = '%s'; document.getElementById('skipFrom').dispatchEvent(new Event('change')); true"
+    assert p.eval("[...document.querySelectorAll('#newsFrom .chip')].map(o => [o.dataset.source, o.textContent])") == [[k, n] for k, (n, _) in news.SOURCES.items()]
     v = p.eval("flatValues()")
-    assert (v["news_from"], v["news_shade"], v["news_skips"]) == ("bbc", "fade", {"bbc": ["Quiz*", "Watch*"]})
+    assert (v["news_from"], v["news_shade"], v["news_skips"]) == (["bbc"], "fade", {"bbc": ["Quiz*", "Watch*"]})
+    assert p.eval("document.getElementById('skipFrom').hidden"), "one source: nothing to pick"
+    p.eval(tick % "bbc")
+    assert p.eval("flatValues().news_from") == ["bbc"], "the last one ticked stays ticked"
     assert p.eval(chips) == ["Quiz*", "Watch*"]
     p.eval("const a = document.getElementById('skipAdd'); a.value = '  Live*  '; a.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'})); true")
     p.eval("a.value = 'live*'; a.dispatchEvent(new Event('change')); true")
     p.eval("a.value = '*'; a.dispatchEvent(new Event('change')); true")
     assert p.eval(chips) == ["Quiz*", "Watch*", "Live*"], "added once, and a star alone isn't a word"
+    p.eval(tick % "sky")
+    assert not p.eval("document.getElementById('skipFrom').hidden")
+    assert p.eval("[...document.querySelectorAll('#skipFrom option')].map(o => o.value)") == ["bbc", "sky"]
+    assert p.eval(chips) == ["Quiz*", "Watch*", "Live*"], "still the BBC's words until Sky is picked"
     p.eval(pick % "sky")
     assert p.eval(chips) == [], "Sky has its own list"
     p.eval("a.value = 'Sport'; a.dispatchEvent(new Event('change')); true")
@@ -401,12 +438,16 @@ def test_settings_picks_the_source_and_shade_and_each_source_keeps_its_own_skip_
     p.eval("document.querySelector('#newsShade [data-shade=band]').click(); true")
     p.eval(pick % "sky")
     v = p.eval("flatValues()")
-    assert (v["news_from"], v["news_shade"]) == ("sky", "band")
+    assert (v["news_from"], v["news_shade"]) == (["bbc", "sky"], "band")
+    p.eval(tick % "bbc")
+    assert p.eval("flatValues().news_from") == ["sky"] and p.eval(chips) == ["Sport"], "unticked: Sky's words show"
     assert v["news_skips"] == {"bbc": ["Watch*", "Live*"], "sky": ["Sport"]}
     assert "news_skips" not in p.eval("profileValue()") and p.eval("values().news_skips") == v["news_skips"], "shared"
     # a profile's own settings carry no skip words, so switching profiles keeps them
     p.eval(f"fill({json.dumps({k: v for k, v in settings_mod.DEFAULTS['profiles']['Home'].items()})}); true")
-    assert p.eval("flatValues().news_skips") == v["news_skips"] and p.eval("flatValues().news_from") == "bbc"
+    assert p.eval("flatValues().news_skips") == v["news_skips"] and p.eval("flatValues().news_from") == ["bbc"]
+    p.eval("setNewsFrom('rnz'); true")
+    assert p.eval("flatValues().news_from") == ["rnz"], "one source, as settings held it before"
 
 
 def test_in_prints_the_column_goes_once_a_print_lands_in_it(tmp_path):

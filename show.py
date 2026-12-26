@@ -327,6 +327,80 @@ def nudge_cursor(user32=None):
         return False
 
 
+def _devmode():
+    import ctypes
+    from ctypes import wintypes
+
+    class DEVMODEW(ctypes.Structure):
+        _fields_ = [("dmDeviceName", wintypes.WCHAR * 32), ("dmSpecVersion", wintypes.WORD), ("dmDriverVersion", wintypes.WORD),
+                    ("dmSize", wintypes.WORD), ("dmDriverExtra", wintypes.WORD), ("dmFields", wintypes.DWORD),
+                    ("dmPositionX", wintypes.LONG), ("dmPositionY", wintypes.LONG), ("dmDisplayOrientation", wintypes.DWORD),
+                    ("dmDisplayFixedOutput", wintypes.DWORD), ("dmColor", ctypes.c_short), ("dmDuplex", ctypes.c_short),
+                    ("dmYResolution", ctypes.c_short), ("dmTTOption", ctypes.c_short), ("dmCollate", ctypes.c_short),
+                    ("dmFormName", wintypes.WCHAR * 32), ("dmLogPixels", wintypes.WORD), ("dmBitsPerPel", wintypes.DWORD),
+                    ("dmPelsWidth", wintypes.DWORD), ("dmPelsHeight", wintypes.DWORD), ("dmDisplayFlags", wintypes.DWORD),
+                    ("dmDisplayFrequency", wintypes.DWORD), ("dmICMMethod", wintypes.DWORD), ("dmICMIntent", wintypes.DWORD),
+                    ("dmMediaType", wintypes.DWORD), ("dmDitherType", wintypes.DWORD), ("dmReserved1", wintypes.DWORD),
+                    ("dmReserved2", wintypes.DWORD), ("dmPanningWidth", wintypes.DWORD), ("dmPanningHeight", wintypes.DWORD)]
+    return DEVMODEW
+
+
+SMOOTH = (1920, 1080, 60)  # the screen the show runs on when Windows' own mode is slower than SLOW
+SLOW = 50
+ENUM_CURRENT, ENUM_SAVED = -1, -2
+
+
+def smooth_screen(user32=None, log=None):
+    """For the show only, 1920 by 1080 at sixty frames a second when the screen Windows has saved runs
+    slower than fifty (Ben, 26 Dec 2026: the TV at 4096 by 2160 can only run at twenty-nine, and the
+    news crawl and the effects moved in steps). The photos are at most 1080 tall, so they lose nothing.
+    Never saved, so a restart puts Windows' own mode back. Returns what puts it back (the saved mode),
+    or None when nothing changed: a quick screen, or one that doesn't offer 1080p at sixty."""
+    import ctypes
+    log = log or (lambda msg: None)
+    try:
+        user32 = user32 or ctypes.windll.user32
+        DEVMODEW = _devmode()
+
+        def mode(i):
+            d = DEVMODEW()
+            d.dmSize = ctypes.sizeof(DEVMODEW)
+            return d if user32.EnumDisplaySettingsW(None, i, ctypes.byref(d)) else None
+
+        saved = mode(ENUM_SAVED) or mode(ENUM_CURRENT)
+        if saved is None or saved.dmDisplayFrequency >= SLOW:
+            return None
+        w, h, hz = SMOOTH
+        i, offered = 0, False
+        while not offered:
+            d = mode(i)
+            if d is None:
+                break
+            offered = (d.dmPelsWidth, d.dmPelsHeight, d.dmDisplayFrequency) == SMOOTH
+            i += 1
+        was = f"{saved.dmPelsWidth} by {saved.dmPelsHeight} at {saved.dmDisplayFrequency}"
+        if not offered:
+            log(f"screen: left at {was}, it doesn't offer {w} by {h} at {hz}")
+            return None
+        want = mode(ENUM_CURRENT) or saved
+        want.dmPelsWidth, want.dmPelsHeight, want.dmDisplayFrequency = w, h, hz
+        want.dmFields = 0x80000 | 0x100000 | 0x400000  # DM_PELSWIDTH, DM_PELSHEIGHT, DM_DISPLAYFREQUENCY
+        r = user32.ChangeDisplaySettingsExW(None, ctypes.byref(want), None, 0, None)  # 0: for now, not saved
+        if r != 0:
+            log(f"screen: left at {was}, the change was refused ({r})")
+            return None
+        log(f"screen: {w} by {h} at {hz} for the show, from {was}")
+
+        def back():
+            # no mode given puts back the one Windows has saved, even after a show that crashed
+            r = user32.ChangeDisplaySettingsExW(None, None, None, 0, None)
+            log(f"screen: back to {was}" if r == 0 else f"screen: not put back ({r})")
+        return back
+    except Exception as e:
+        log(f"screen: left as it was ({type(e).__name__}: {e})")
+        return None
+
+
 def to_front(user32=None, pid=None, title="256bit7"):
     """Put this process's show window in front, for a show Alexa started (27 Nov 2026: with
     Chrome in front, a show started from the listener opened behind it). Windows only lets the
@@ -433,7 +507,9 @@ class Api:
                 return True
         return False
 
-    def quit(self):
+    def quit(self, why=""):
+        # what ended it, so a show that closed by itself can be told apart (Ben, 26 Dec 2026)
+        self._feeder.log(f"quit: {why or 'asked'}")
         self._on_quit()
 
     def _from_outside(self, what):
@@ -562,7 +638,7 @@ def keep_awake():
 
 
 def outside(settings, log=None, weather_path=None, news_path=None):
-    """The weather and the news for a show, as the profile asks: (weather.Forecast or None, news.News or None).
+    """The weather and the news for a show, as the profile asks: (weather.Forecast or None, news.Newsroom or None).
     No weather without a town Settings found."""
     import news as news_mod
     import weather as weather_mod
@@ -571,9 +647,8 @@ def outside(settings, log=None, weather_path=None, news_path=None):
     if settings.get("weather") and place:
         unit = settings.get("units") or weather_mod.units_for(place.get("country_code"))
         forecast = weather_mod.Forecast(weather_path or paths.WEATHER, place, unit, log=log)
-    source = settings.get("news_from") or news_mod.DEFAULT
-    headlines = (news_mod.News(news_path or paths.NEWS, log=log, source=source,
-                               skip=(settings.get("news_skips") or {}).get(source) or ())
+    headlines = (news_mod.Newsroom(news_path or paths.NEWS, log=log, sources=news_mod.sources_from(settings.get("news_from")),
+                                   skips=settings.get("news_skips") or {})
                  if settings.get("news") else None)
     return forecast, headlines
 
@@ -615,6 +690,7 @@ def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=N
     forecast, headlines = outside(settings, log)
     api = Api(feeder, settings, note=lambda item: note_showing(now_path, what, item), front=to_front if voice else None,
               turn=lambda photo_id: turn_photo(db, photos_dir, photo_id), weather=forecast, news=headlines)
+    screen_back = smooth_screen(log=log) if fullscreen else None  # before the window, so it opens at the new size
     window = webview.create_window("256bit7", file_url(PAGE), js_api=api, fullscreen=fullscreen,
                                    frameless=True, background_color="#000000")
     api._on_quit = window.destroy
@@ -629,5 +705,9 @@ def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=N
     try:
         webview.start(private_mode=True)
     finally:
+        if log:
+            log("show closed")
+        if screen_back:
+            screen_back()
         feeder.stop.set()
         forget_showing(now_path)

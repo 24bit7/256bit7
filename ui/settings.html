@@ -79,7 +79,8 @@
   .skip .words { flex: none; max-width: 62%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
   #skipWords { display: contents; }  /* the words and the box wrap as one row */
   .skip .chip b { font-weight: 400; margin-left: 4px; }
-  #newsFrom { font: inherit; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: #1b1d22; color: var(--text); }
+  #skipFrom { font: inherit; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: #1b1d22; color: var(--text); }
+  #newsFrom { flex: none; max-width: 66%; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
   .sub .row input { width: 120px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: #1b1d22; color: var(--text); font: inherit; }
   .today { color: var(--dim); font-size: 12px; margin: 0 2px 8px; }
   .today b { color: var(--text); font-weight: 500; }
@@ -190,12 +191,12 @@
         <div class="row pick" data-switch="rain_chart"><span class="tick on">✓</span><span class="lbl">Chance of rain<small>Today, hour by hour.</small></span></div>
         <div class="row"><span class="lbl">Where<small>Left and right sit beside the photo and hide when it fills that side. Top and bottom sit over it, centred.</small></span><span class="seg" id="weatherAt"><button data-at="left">Left</button><button data-at="right" class="on">Right</button><button data-at="top">Top</button><button data-at="bottom">Bottom</button></span></div>
       </div>
-      <div class="row pick" data-switch="news"><span class="tick on">✓</span><span class="lbl">News<small>A headline from the source below, a new one with each photo. N hides or shows it while the show is on.</small></span></div>
+      <div class="row pick" data-switch="news"><span class="tick on">✓</span><span class="lbl">News<small>Headlines crawling along one line, taking turns between the sources ticked below. N hides or shows them while the show is on.</small></span></div>
       <div id="newsSub" class="sub on">
-        <div class="row"><span class="lbl">From</span><select id="newsFrom"></select></div>
+        <div class="row"><span class="lbl">From<small>Tick one or more. They take turns.</small></span><span id="newsFrom"></span></div>
         <div class="row"><span class="lbl">Where</span><span class="seg" id="newsAt"><button data-at="top">Top</button><button data-at="bottom" class="on">Bottom</button></span></div>
         <div class="row"><span class="lbl">Shade<small>A darker fade behind the line, so it reads over a busy photo.</small></span><span class="seg" id="newsShade"><button data-shade="fade" class="on">Fade</button><button data-shade="band">Band</button><button data-shade="none">None</button></span></div>
-        <div class="row skip"><span class="lbl">Skip<small>Left out, for the source above. A word on its own matches anywhere; Quiz* is a headline starting with Quiz, *quiz one ending with it.</small></span><span class="words"><span id="skipWords"></span><input id="skipAdd" placeholder="Add a word" maxlength="40"></span></div>
+        <div class="row skip"><span class="lbl">Skip<small>Left out, for each source. A word on its own matches anywhere; Quiz* is a headline starting with Quiz, *quiz one ending with it.</small></span><span class="words"><select id="skipFrom"></select><span id="skipWords"></span><input id="skipAdd" placeholder="Add a word" maxlength="40"></span></div>
       </div>
       <div class="row pick" data-switch="borders"><span class="tick">✓</span><span class="lbl">Borders<small>Round the screen on a rule's days and on birthdays: lights at Christmas, cobwebs at Halloween, fireworks on Guy Fawkes Night, eggs at Easter, bunting and balloons on a birthday. Each rule picks its own under Rules.</small></span></div>
       <div class="row pick" data-switch="source"><span class="tick">✓</span><span class="lbl">Source<small>Whose account the photo came from, before the date: "Jo: 25 December 2023". Name them below.</small></span></div>
@@ -388,7 +389,7 @@ function flatValues() {
            otd_linger: Number($('#otdLinger').value) || 15, birthdays: birthdaysValue(), rules: rulesValue(), text_size: textSize,
            weather: isOn($('[data-switch=weather]')), weather_days: segValue('#weatherDays', 'days'),
            rain_chart: isOn($('[data-switch=rain_chart]')), weather_at: segValue('#weatherAt', 'at'),
-           news: isOn($('[data-switch=news]')), news_from: $('#newsFrom').value, news_at: segValue('#newsAt', 'at'),
+           news: isOn($('[data-switch=news]')), news_from: newsFromValue(), news_at: segValue('#newsAt', 'at'),
            news_shade: segValue('#newsShade', 'shade'), news_skips: skipsValue(), borders: isOn($('[data-switch=borders]')),
            town: $('#town').value.trim(), place: town.place, units: town.units };
 }
@@ -411,7 +412,7 @@ function fill(settings) {
   setSeg('#weatherDays', 'days', settings.weather_days || 'highs');
   setSeg('#weatherAt', 'at', settings.weather_at || 'right');
   setSeg('#newsAt', 'at', settings.news_at || 'bottom');
-  $('#newsFrom').value = NEWS_SOURCES.some(([k]) => k === settings.news_from) ? settings.news_from : 'bbc';
+  setNewsFrom(settings.news_from);
   setSeg('#newsShade', 'shade', settings.news_shade || 'fade');
   if (settings.news_skips) fillSkips(settings);  // shared, so a profile's own settings don't carry them
   showSkip();
@@ -466,11 +467,31 @@ for (const [box, key] of [['#weatherDays', 'days'], ['#weatherAt', 'at'], ['#new
 // words, shared by every profile (news.py). Click a word to remove it; type to add one.
 const NEWS_SOURCES = [['bbc', 'BBC News'], ['sky', 'Sky News'], ['aljazeera', 'Al Jazeera'], ['rnz', 'RNZ'],
                       ['nyt', 'New York Times'], ['cbs', 'CBS News'], ['nbc', 'NBC News']];  // as news.SOURCES
-$('#newsFrom').replaceChildren(...NEWS_SOURCES.map(([k, name]) => { const o = document.createElement('option'); o.value = k; o.textContent = name; return o; }));
+// Ben, 26 Dec 2026: "can we not have multiple news sources?" A chip per source; the last one ticked stays ticked.
+$('#newsFrom').replaceChildren(...NEWS_SOURCES.map(([k, name]) => {
+  const c = document.createElement('span'); c.className = 'chip'; c.dataset.source = k; c.textContent = name;
+  c.onclick = () => { if (!c.classList.contains('on') || newsFromValue().length > 1) { c.classList.toggle('on'); skipFromList(); } };
+  return c;
+}));
+function newsFromValue() { return [...document.querySelectorAll('#newsFrom .chip.on')].map(c => c.dataset.source); }
+function setNewsFrom(given) {
+  const keys = typeof given === 'string' ? [given] : Array.isArray(given) ? given : [];
+  const known = NEWS_SOURCES.map(([k]) => k).filter(k => keys.includes(k));
+  document.querySelectorAll('#newsFrom .chip').forEach(c => c.classList.toggle('on', (known.length ? known : ['bbc']).includes(c.dataset.source)));
+  skipFromList();
+}
+function skipFromList() {
+  // whose skip words are showing: one of the ticked sources, picked here when there's more than one
+  const sel = $('#skipFrom'), was = sel.value, ticked = newsFromValue();
+  sel.replaceChildren(...NEWS_SOURCES.filter(([k]) => ticked.includes(k)).map(([k, name]) => { const o = document.createElement('option'); o.value = k; o.textContent = name; return o; }));
+  sel.value = ticked.includes(was) ? was : ticked[0];
+  sel.hidden = ticked.length < 2;
+  showSkip();
+}
 let skips = { bbc: ['Quiz*', 'Watch*'] };
 function fillSkips(settings) { skips = JSON.parse(JSON.stringify(settings.news_skips || {})); showSkip(); }
 function skipsValue() { return JSON.parse(JSON.stringify(skips)); }
-function skipWords() { const k = $('#newsFrom').value; return skips[k] || (skips[k] = []); }
+function skipWords() { const k = $('#skipFrom').value || newsFromValue()[0] || 'bbc'; return skips[k] || (skips[k] = []); }
 function showSkip() {
   const words = skipWords();
   $('#skipWords').replaceChildren(...words.map((w, i) => {
@@ -485,7 +506,8 @@ function addSkip() {
   $('#skipAdd').value = '';
   if (w.replace(/\*/g, '') && !words.some(x => x.toLowerCase() === w.toLowerCase())) { words.push(w); showSkip(); }
 }
-$('#newsFrom').addEventListener('change', showSkip);
+$('#skipFrom').addEventListener('change', showSkip);
+setNewsFrom(['bbc']);
 $('#skipAdd').addEventListener('keydown', e => { if (e.key === 'Enter') addSkip(); });
 $('#skipAdd').addEventListener('change', addSkip);
 

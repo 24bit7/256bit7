@@ -1,11 +1,12 @@
 r"""A headline along the bottom of the show (Ben, 25 Dec 2026), from a news source's top stories feed.
 
 The feeds are free and need no key. Each is read every fifteen minutes while a show runs (kept.py).
-The page shows the top ten in turn, a new one with each photo. A feed more than two hours old isn't
-shown at all.
+The page crawls through them one at a time. A feed more than two hours old isn't shown at all.
 
 Sources (Ben, 26 Dec 2026): the BBC, Sky News, Al Jazeera, RNZ, the New York Times, CBS News and NBC
-News, one per profile (`news_from`). Each was tried on 26 Dec 2026 and gave at least ten current
+News, as many as are ticked per profile (`news_from`, Ben, 26 Dec 2026: "can we not have multiple news
+sources?"). They take turns, the first of each, then the second of each (`Newsroom`), each source with
+its own skip words and its own cache file, so one feed that's down leaves the others showing. Each was tried on 26 Dec 2026 and gave at least ten current
 headlines. Left out: Reuters (no public feeds since 2020), CNN and the Wall Street Journal (feeds
 frozen years ago), AP and USA Today (refused), and the Guardian, the FT, the Economist and NPR, whose
 feeds read more like features than news, or ran short.
@@ -22,6 +23,8 @@ import time
 import xml.etree.ElementTree as ET
 
 import kept
+from pathlib import Path
+
 from kept import Kept
 
 SOURCES = {  # key: (the name on screen, the feed)
@@ -95,3 +98,34 @@ class News:
     def now(self):
         titles = shown(self.kept.get() or [], self.skip)
         return {"source": self.name, "headlines": titles} if titles else None
+
+
+def sources_from(given):
+    """The ticked sources, in SOURCES order; the BBC when none is known. One key on its own, as settings
+    held it before 26 Dec 2026, still reads."""
+    given = [given] if isinstance(given, str) else given if isinstance(given, (list, tuple)) else []
+    return [k for k in SOURCES if k in given] or [DEFAULT]
+
+
+def turns(lists):
+    """The first of each list, then the second of each, and so on."""
+    out = []
+    for i in range(max((len(x) for x in lists), default=0)):
+        out += [x[i] for x in lists if i < len(x)]
+    return out
+
+
+class Newsroom:
+    """Headlines from one or more sources, taking turns: {names, headlines: [{source, text}]} or None.
+    `names` are all the ticked sources, so the page can leave room for the longest."""
+
+    def __init__(self, path, log=None, get=None, clock=time.time, background=True, sources=(DEFAULT,), skips=None):
+        path = Path(path)
+        self.desks = [News(path.with_name(f"{path.stem}_{k}{path.suffix}"), log=log, get=get, clock=clock,
+                           background=background, skip=(skips or {}).get(k) or (), source=k)
+                      for k in sources_from(sources)]
+
+    def now(self):
+        got = [d.now() for d in self.desks]
+        lists = [[{"source": g["source"], "text": t} for t in g["headlines"]] for g in got if g]
+        return {"names": [d.name for d in self.desks], "headlines": turns(lists)} if lists else None

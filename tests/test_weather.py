@@ -211,3 +211,39 @@ def test_seven_sources_each_read_from_its_own_feed_under_its_own_name(tmp_path):
     assert news.News(tmp_path / "n2.json", get=lambda url: FEED, background=False, source="cnn").name == "BBC News"
     assert {k: v[0] for k, v in news.SOURCES.items()} == {"bbc": "BBC News", "sky": "Sky News", "aljazeera": "Al Jazeera", "rnz": "RNZ",
                                                           "nyt": "New York Times", "cbs": "CBS News", "nbc": "NBC News"}
+
+
+def feed_of(*titles):
+    return ("<rss><channel>" + "".join(f"<item><title>{t}</title></item>" for t in titles) + "</channel></rss>").encode()
+
+
+def test_several_sources_take_turns_each_with_its_own_skips_and_its_own_cache(tmp_path):
+    # Ben, 26 Dec 2026: "can we not have multiple news sources?"
+    feeds = {news.SOURCES["bbc"][1]: feed_of("Quiz: the year", "B1", "B2", "B3"),
+             news.SOURCES["sky"][1]: feed_of("S1", "Live: S2"),
+             news.SOURCES["rnz"][1]: feed_of("R1")}
+    room = news.Newsroom(tmp_path / "news.json", get=lambda url: feeds[url], background=False,
+                         sources=["rnz", "bbc", "sky"], skips={"bbc": ["Quiz*"], "sky": ["Live*"]})
+    got = room.now()
+    assert got["names"] == ["BBC News", "Sky News", "RNZ"], "in the list's order, whatever order they were ticked"
+    assert [(h["source"], h["text"]) for h in got["headlines"]] == [
+        ("BBC News", "B1"), ("Sky News", "S1"), ("RNZ", "R1"), ("BBC News", "B2"), ("BBC News", "B3")]
+    assert sorted(f.name for f in tmp_path.glob("*.json")) == ["news_bbc.json", "news_rnz.json", "news_sky.json"]
+
+
+def test_a_feed_that_is_down_drops_out_and_the_others_carry_on(tmp_path):
+    def get(url):
+        if url == news.SOURCES["sky"][1]:
+            raise OSError("down")
+        return feed_of("B1", "B2")
+    room = news.Newsroom(tmp_path / "news.json", get=get, background=False, sources=["bbc", "sky"])
+    got = room.now()
+    assert got["names"] == ["BBC News", "Sky News"] and [h["text"] for h in got["headlines"]] == ["B1", "B2"]
+    assert news.Newsroom(tmp_path / "x.json", get=lambda url: (_ for _ in ()).throw(OSError()), background=False,
+                         sources=["bbc", "sky"]).now() is None, "all down: no line at all"
+
+
+def test_the_sources_ticked_read_from_old_and_odd_settings():
+    assert news.sources_from("sky") == ["sky"], "one source, as settings held it before, carries over"
+    assert news.sources_from(["nbc", "bbc", "cnn"]) == ["bbc", "nbc"]
+    assert news.sources_from([]) == news.sources_from(None) == news.sources_from("cnn") == ["bbc"]
