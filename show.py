@@ -12,6 +12,7 @@ import json
 import os
 import queue
 import random
+import sys
 import threading
 import time
 from dataclasses import replace
@@ -401,6 +402,20 @@ def smooth_screen(user32=None, log=None):
         return None
 
 
+INSIDE = "256BIT7_SCREEN_SET"  # set for the show started again once the screen is switched
+
+
+def in_fresh_process(argv, popen=None, env=None):
+    """The same show again as a new process, waited for, after smooth_screen switched the mode.
+    Windows fixes a program's scaling when it starts, so a show that switched from the TV's 300 per
+    cent to 1080p's 150 kept the old one and opened a window twice the screen each way: the desktop
+    showed and the mouse read wrong (Ben, 26 Dec 2026). A process started after the switch gets it right."""
+    import subprocess
+    popen = popen or subprocess.Popen
+    cmd = [sys.executable] + ([] if paths.FROZEN else [os.path.abspath(argv[0])]) + list(argv[1:])
+    return popen(cmd, env={**(os.environ if env is None else env), INSIDE: "1"}).wait()
+
+
 def to_front(user32=None, pid=None, title="256bit7"):
     """Put this process's show window in front, for a show Alexa started (27 Nov 2026: with
     Chrome in front, a show started from the listener opened behind it). Windows only lets the
@@ -690,7 +705,6 @@ def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=N
     forecast, headlines = outside(settings, log)
     api = Api(feeder, settings, note=lambda item: note_showing(now_path, what, item), front=to_front if voice else None,
               turn=lambda photo_id: turn_photo(db, photos_dir, photo_id), weather=forecast, news=headlines)
-    screen_back = smooth_screen(log=log) if fullscreen else None  # before the window, so it opens at the new size
     window = webview.create_window("256bit7", file_url(PAGE), js_api=api, fullscreen=fullscreen,
                                    frameless=True, background_color="#000000")
     api._on_quit = window.destroy
@@ -707,7 +721,5 @@ def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=N
     finally:
         if log:
             log("show closed")
-        if screen_back:
-            screen_back()
         feeder.stop.set()
         forget_showing(now_path)

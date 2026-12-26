@@ -28,6 +28,13 @@ def no_weather_or_news_online(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def screen_left_alone(monkeypatch):
+    """A test that runs main.main for a show never switches this PC's real screen (show.smooth_screen)."""
+    import main
+    monkeypatch.setattr(main, "own_screen", lambda log: None)
+
+
+@pytest.fixture(autouse=True)
 def no_pauses(monkeypatch):
     """The refresh paces its group searches; the tests need not wait."""
     import photos

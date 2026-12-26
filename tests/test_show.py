@@ -421,18 +421,64 @@ def test_after_a_show_that_crashed_the_next_one_still_puts_4k_back():
     assert screen.now == TV
 
 
-def test_the_show_puts_the_screen_back_even_when_it_fails(monkeypatch, tmp_path):
+def _main_with_screen(monkeypatch, back):
+    import main
+    went, ran = [], []
+    monkeypatch.setattr(main, "first_show", lambda: True)
+    monkeypatch.setattr(main, "log", lambda msg: None)
+    monkeypatch.setattr(main, "own_screen", lambda log: (lambda: went.append("back")) if back else None)
+    monkeypatch.setattr(show, "run", lambda *a, **k: ran.append("in this process"))
+    return main, went, ran
+
+
+def test_a_switched_screen_runs_the_show_in_a_fresh_process_then_puts_it_back(monkeypatch):
+    # Ben, 26 Dec 2026: a show that switched to 1080p itself kept 4K's scaling, a window twice the screen
+    main, went, ran = _main_with_screen(monkeypatch, back=True)
+    started = []
+    monkeypatch.setattr(show, "in_fresh_process", lambda argv: started.append((list(argv), list(went))) or 0)
+    assert main.main(["256bit7.scr", "/s"]) == 0
+    assert started == [(["256bit7.scr", "/s"], [])]  # started after the switch, before putting it back
+    assert ran == [] and went == ["back"]
+
+
+def test_the_screen_goes_back_even_when_the_fresh_show_fails(monkeypatch):
+    main, went, ran = _main_with_screen(monkeypatch, back=True)
+    monkeypatch.setattr(show, "in_fresh_process", lambda argv: (_ for _ in ()).throw(OSError("no such file")))
+    assert main.main(["256bit7.scr", "/s"]) == 1 and went == ["back"] and ran == []
+
+
+def test_no_switch_runs_the_show_here_as_before(monkeypatch):
+    main, went, ran = _main_with_screen(monkeypatch, back=False)
+    monkeypatch.setattr(show, "in_fresh_process", lambda argv: pytest.fail("no switch, no second process"))
+    monkeypatch.setattr("session.opener", lambda *a, **k: None)
+    assert main.main(["256bit7.scr", "/s"]) == 0 and ran == ["in this process"]
+
+
+def test_the_show_started_again_neither_switches_nor_steps_aside(monkeypatch):
+    import os
+    main, went, ran = _main_with_screen(monkeypatch, back=True)
+    monkeypatch.setattr(main, "first_show", lambda: False)  # the first process holds the mutex
+    monkeypatch.setattr(main, "own_screen", lambda log: pytest.fail("switched twice"))
+    monkeypatch.setattr("session.opener", lambda *a, **k: None)
+    monkeypatch.setenv(show.INSIDE, "1")
+    assert main.main(["256bit7.scr", "/s"]) == 0 and ran == ["in this process"]
+    assert show.INSIDE not in os.environ  # not handed on to anything this show starts
+
+
+def test_the_fresh_process_is_the_same_show_with_the_flag(monkeypatch):
     import sys
-    import types
-    went = []
-    monkeypatch.setattr(show, "smooth_screen", lambda log=None: lambda: went.append("back"))
-    boom = types.SimpleNamespace(create_window=lambda *a, **k: types.SimpleNamespace(destroy=lambda: None),
-                                 start=lambda **k: (_ for _ in ()).throw(RuntimeError("webview died")))
-    monkeypatch.setitem(sys.modules, "webview", boom)
-    monkeypatch.setattr(show, "Library", lambda *a: types.SimpleNamespace(close=lambda: None))
-    monkeypatch.setattr(show, "Feeder", lambda *a, **k: types.SimpleNamespace(start=lambda: None, stop=types.SimpleNamespace(set=lambda: None), log=lambda m: None))
-    monkeypatch.setattr(show, "refresh_in_background", lambda *a: None)
-    monkeypatch.setattr(show, "outside", lambda *a, **k: (None, None))
-    with pytest.raises(RuntimeError):
-        show.run({"effects": ["fade"]}, tmp_path / "db", tmp_path, lambda: None, now_path=tmp_path / "now.json")
-    assert went == ["back"]
+    seen = []
+
+    class Proc:
+        def wait(self):
+            return 3
+
+    def popen(cmd, env):
+        seen.append((cmd, env))
+        return Proc()
+    monkeypatch.setattr(show.paths, "FROZEN", True)
+    assert show.in_fresh_process(["C:\\x\\256bit7.scr", "/s", "--who", "Evie"], popen, env={"TEMP": "t"}) == 3
+    assert seen[0] == ([sys.executable, "/s", "--who", "Evie"], {"TEMP": "t", show.INSIDE: "1"})
+    monkeypatch.setattr(show.paths, "FROZEN", False)
+    show.in_fresh_process(["main.py", "/s"], popen, env={})
+    assert seen[1][0][0] == sys.executable and seen[1][0][1].endswith("main.py") and seen[1][0][2:] == ["/s"]

@@ -8,6 +8,7 @@ Configure is how a person reaches the settings. No switch at all means settings.
 We run the show, open the settings, and skip the preview: drawing into Windows'
 thumbnail needs a window handle dance for a picture nobody looks at.
 """
+import os
 import sys
 import time
 
@@ -88,6 +89,12 @@ def log(msg):
         f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + chr(10))
 
 
+def own_screen(log):
+    """The TV at 1080p sixty for the show (show.smooth_screen): what puts it back, or None."""
+    import show
+    return show.smooth_screen(log=log)
+
+
 def main(argv):
     m = mode(argv)
     if m == "preview":
@@ -96,12 +103,19 @@ def main(argv):
         if m == "show":
             # Windows passes /s alone; Preview adds a profile's name after it, the listener what Alexa heard
             rest = argv[2:]
-            if not first_show() and not rest:
+            import show
+            inside = os.environ.pop(show.INSIDE, None) == "1"  # started again by the show below
+            if not inside and not first_show() and not rest:
                 log("a show is on already, so Windows' screensaver steps aside")
                 return 0
+            back = None if inside else own_screen(log)
+            if back:  # the show itself runs in a process started after the switch (show.in_fresh_process)
+                try:
+                    return show.in_fresh_process(argv)
+                finally:
+                    back()
             import session
             import settings
-            import show
             from cli import amazon
             kept = session.opener(amazon, lambda: session.renew(paths.renew_command()), paths.SESSION, paths.JAR, log=log)
             show.run(settings.load(paths.SETTINGS), paths.DB, paths.PHOTOS, kept, log=log, **with_asked(show_args(rest)))
