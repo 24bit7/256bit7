@@ -162,14 +162,15 @@
   #weather.strip .day > span:first-child { font-size: 16px; }
   #weather.strip .day svg { width: 38px; height: 38px; margin: 6px 0; }
   #weather.strip h3.five { display: none; }
-  /* The headline (Ben, 25 and 26 Dec 2026): one line, the source's name fixed at its left. It fades in whole;
-     one too long for the line waits, then pans in one smooth glide until its end shows (putHeadline). */
+  /* The headlines (Ben, 25 and 26 Dec 2026): a crawl on one line, the source's name fixed at its left. Each comes
+     in at the right-hand end, crosses at a steady pace and goes under the name; the next comes on only as the
+     last one is leaving (startCrawl). The line holds a zero-width space so it has a baseline to sit level on. */
   #news { left: 50%; transform: translateX(-50%); width: calc(100vw - 640px); display: flex; align-items: baseline;
     line-height: 1.3; font-size: 22px; letter-spacing: .01em; bottom: 26px; white-space: nowrap; }
-  #news .line { flex: 1; min-width: 0; overflow: hidden; }
-  #news .line.panned { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px); mask-image: linear-gradient(to right, transparent 0, #000 28px); }
-  #news .text { display: inline-block; will-change: transform; animation: headIn 350ms ease; }
-  @keyframes headIn { from { opacity: 0; } }
+  #news .line { flex: 1; min-width: 0; overflow: hidden; position: relative;
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent); }
+  #news .item { position: absolute; left: 0; top: 0; will-change: transform; }
   /* The shade behind it (Ben, 26 Dec 2026): a fade from the screen's edge, or a soft band behind the line */
   #shade { position: fixed; pointer-events: none; opacity: 0; transition: opacity 600ms ease; }
   #shade.on { opacity: 1; }
@@ -470,35 +471,35 @@ function placeNews() {
   shadeBox.style.bottom = at === 'bottom' ? edgeAt + 'px' : 'auto';
   shadeBox.classList.toggle('on', on && !!shade);
 }
-const PAN_WAIT = 1500, PAN_SPEED = 70, PAN_SPARE = 1000;  // ms before it moves, pixels a second, ms left before the next photo
-const PAN_EASE = 'cubic-bezier(.3, 0, .7, 1)';  // steady, with a gentle start and stop
-let panning = null;
+const CRAWL = { speed: 75, fade: 28 };  // pixels a second; the soft fade at each end, in pixels
+let crawl = null;
 function showHeadline() {
   const list = out.news && out.news.headlines;
-  if (!list || !list.length) { placeNews(); return; }
-  out.headline = ((out.headline % list.length) + list.length) % list.length;
-  if (list[out.headline] !== out.put) putHeadline(list[out.headline]);  // the minute's fresh feed doesn't start it again
+  if (list && list.length && !crawl) startCrawl();
   placeNews();
 }
-function photoHold() { return last && last.linger ? last.linger * 1000 : holdMs(); }
-function putHeadline(text) {
-  // whole, at once; one too long for the line pans after a moment, finishing a second before the next photo
-  out.put = text;
-  clearTimeout(panning);
-  newsBox.innerHTML = `<span class="src">${esc(out.news.source)}</span><span class="line"><span class="text">${esc(text)}</span></span>`;
-  const line = newsBox.querySelector('.line'), words = newsBox.querySelector('.text');
-  const over = Math.ceil(words.offsetWidth - line.clientWidth) + 4;
-  out.pan = null;
-  if (over <= 4) return;
-  const ms = Math.round(Math.max(1000, Math.min(over / PAN_SPEED * 1000, photoHold() - PAN_WAIT - PAN_SPARE)));
-  out.pan = { over, ms };
-  panning = setTimeout(() => {
-    line.classList.add('panned');
-    words.style.transition = `transform ${ms}ms ${PAN_EASE}`;
-    words.style.transform = `translateX(${-over}px)`;
-  }, PAN_WAIT);
+function startCrawl() {
+  // runs on its own, not with the photos: one headline crosses in about the time of two or three photos
+  newsBox.innerHTML = `<span class="src">${esc(out.news.source)}</span><span class="line">\u200b</span>`;
+  const line = newsBox.querySelector('.line');
+  crawl = { line, timer: null };
+  const send = () => {
+    const list = out.news && out.news.headlines;
+    if (!list || !list.length) { crawl.timer = setTimeout(send, 1000); return; }
+    out.headline = (((out.headline + 1) % list.length) + list.length) % list.length;  // the fresh feed may be shorter
+    const item = document.createElement('span');
+    item.className = 'item'; item.textContent = list[out.headline];
+    line.appendChild(item);
+    const W = line.clientWidth, w = item.offsetWidth;
+    item.animate([{ transform: `translateX(${W}px)` }, { transform: `translateX(${-w}px)` }],
+                 { duration: (W + w) / CRAWL.speed * 1000, easing: 'linear', fill: 'forwards' }).onfinish = () => item.remove();
+    // the next comes on only as this one's end reaches the fade under the name
+    crawl.timer = setTimeout(send, Math.max(0, W + w - CRAWL.fade) / CRAWL.speed * 1000);
+  };
+  send();
 }
-function nextHeadline() { out.headline++; showHeadline(); }  // a new one with each new photo
+function stopCrawl() { if (crawl) clearTimeout(crawl.timer); crawl = null; newsBox.innerHTML = ''; }
+function nextHeadline() { showHeadline(); }  // the crawl runs on its own; a new photo only starts it if it isn't going
 function fitOutside(w, h) {
   // a photo that fills the side the column is on hides it; Prints (w 0) always has room
   const W = window.innerWidth, H = window.innerHeight;

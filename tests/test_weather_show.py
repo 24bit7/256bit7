@@ -235,10 +235,11 @@ def test_the_column_sits_beside_a_photo_with_room_and_w_and_n_dont_end_the_show(
         p.eval(KEY % "n")
         p.wait_for(ON % "news", 5)
         assert p.eval("calls.quit") == 0, "W and N don't end the show"
-        first = p.eval("newsBox.textContent")
+        items = "[...newsBox.querySelectorAll('.item')].map(i => i.textContent)"
+        first = p.eval(items)
         p.eval(KEY % "ArrowRight")
-        p.wait_for(f"newsBox.textContent !== {json.dumps(first)}", 5)
-        assert p.eval("newsBox.textContent").startswith("BBC News"), "a new headline with the new photo"
+        p.eval("new Promise(r => setTimeout(r, 300))")
+        assert p.eval(items) == first and first, "the crawl carries on over a new photo"
         p.eval(KEY % "x")
         p.wait_for("calls.quit === 1", 5)
     finally:
@@ -294,55 +295,39 @@ LONG = ("Watch: Royals attend Christmas Day church service at Sandringham as cro
         "to wish the family a happy Christmas and the King reads his message")
 
 
-def test_a_headline_appears_whole_and_a_long_one_pans_smoothly_under_the_name(tmp_path):
-    # Ben, 26 Dec 2026: "I think we need to remove the typing effect ... keep the prefix in the same place,
-    # and the headline pans from left to right in a smooth motion"
-    p = show_page(tmp_path, (400, 300), hold=12)
+CRAWL = """(() => { const l = newsBox.querySelector('.line').getBoundingClientRect();
+    return [...newsBox.querySelectorAll('.item')].map(i => { const r = i.getBoundingClientRect(); return [i.textContent, r.left, r.right, l.left, l.right]; }); })()"""
+
+
+def test_headlines_crawl_in_from_the_right_one_at_a_time_and_leave_under_the_name(tmp_path):
+    # Ben, 26 Dec 2026: "they need to come in from off screen, pan left to right and disappear off screen",
+    # then "the next headline can only come on when the last one is just disappearing"
+    p = show_page(tmp_path, (400, 300))
     name = "newsBox.querySelector('.src').getBoundingClientRect().left"
-    shown = "(() => { const l = newsBox.querySelector('.line').getBoundingClientRect(), d = newsBox.querySelector('.text').getBoundingClientRect(); return [d.left, l.left, d.right, l.right]; })()"
     try:
-        short = json.dumps({"source": "Sky News", "headlines": ["Short one"]})
-        p.eval(f"pywebview.api.news = async () => ({short}); out.news = {short}; out.headline = -1; nextHeadline(); true")
-        assert p.eval("newsBox.querySelector('.text').textContent") == "Short one", "whole, at once"
-        at = p.eval(name)
+        feed = json.dumps({"source": "Sky News", "headlines": ["First story here", "Second story"]})
+        p.eval(f"pywebview.api.news = async () => ({feed}); stopCrawl(); CRAWL.speed = 300; out.news = {feed}; out.headline = -1; showHeadline(); true")
+        (text, left, right, line_left, line_right), = p.eval(CRAWL)
+        assert text == "First story here" and left >= line_right - 20, "comes in from off the right-hand end"
         assert p.eval("newsBox.querySelector('.src').textContent") == "Sky News"
-        p.eval("new Promise(r => setTimeout(r, 2000))")
-        assert p.eval("out.pan") is None and p.eval("getComputedStyle(newsBox.querySelector('.text')).transform") == "none", "a short one never moves"
-        feed = json.dumps({"source": "BBC News", "headlines": [LONG]})
-        p.eval(f"pywebview.api.news = async () => ({feed}); out.news = {feed}; out.headline = -1; nextHeadline(); true")
-        assert p.eval("newsBox.querySelector('.text').textContent") == LONG, "whole, no typing"
-        assert not p.eval("newsBox.querySelector('.caret')")
-        over, ms = p.eval("[out.pan.over, out.pan.ms]")
-        assert over > 400 and abs(ms - over / 70 * 1000) < 2, "about seventy pixels a second"
-        assert ms <= 12000 - 1500 - 1000, "done a second before the next photo"
-        start = p.eval(shown)
-        assert abs(start[0] - start[1]) < 1, "the start showing first"
-        p.eval("new Promise(r => setTimeout(r, 1000))")
-        assert p.eval(shown)[0] == start[0], "a moment's wait before it moves"
-        p.eval("new Promise(r => setTimeout(r, 1500 + %d / 2))" % (ms - 1000))
-        mid = p.eval(shown)[0]
-        assert start[0] - over * 0.75 < mid < start[0] - over * 0.25, "half way through the glide, about half way along"
-        assert abs(p.eval(name) - at) < 1, "the name stays put"
-        p.eval("new Promise(r => setTimeout(r, %d))" % (ms / 2 + 300))
-        left, line_left, right, line_right = p.eval(shown)
-        assert left < line_left and abs((line_right - 4) - right) < 2, "ends with the last word showing at the end"
-        assert p.eval("newsBox.querySelector('.line').classList.contains('panned')")
-        # the minute's fresh feed brings the same headline: not started again
-        p.eval("showHeadline(); true")
-        assert p.eval(shown)[0] == left
-    finally:
-        p.close()
-
-
-def test_a_short_hold_glides_faster_to_finish_before_the_next_photo(tmp_path):
-    p = show_page(tmp_path, (400, 300), hold=5)
-    try:
-        feed = json.dumps({"source": "BBC News", "headlines": [LONG]})
-        p.eval(f"out.news = {feed}; out.headline = -1; nextHeadline(); true")
-        over, ms = p.eval("[out.pan.over, out.pan.ms]")
-        assert ms == 5000 - 1500 - 1000 and over / ms * 1000 > 70, "faster, just enough"
-        p.eval("last = {linger: 15}; out.put = null; showHeadline(); true")
-        assert p.eval("out.pan.ms") == round(p.eval("out.pan.over") / 70 * 1000), "an On This Day photo's longer hold: the easy pace"
+        at = p.eval(name)
+        a = p.eval(CRAWL)[0][1]; p.eval("new Promise(r => setTimeout(r, 500))"); b = p.eval(CRAWL)[0][1]
+        p.eval("new Promise(r => setTimeout(r, 500))"); c = p.eval(CRAWL)[0][1]
+        assert 120 < a - b < 180 and 120 < b - c < 180 and abs((a - b) - (b - c)) < 25, "a steady pace, leftwards"
+        p.eval("nextHeadline(); nextHeadline(); true")
+        assert len(p.eval(CRAWL)) == 1 and p.eval(CRAWL)[0][0] == "First story here", "a new photo doesn't restart it"
+        def arrives(text):
+            p.wait_for(f"[...newsBox.querySelectorAll('.item')].some(i => i.textContent === {json.dumps(text)})", 15)
+            now = p.eval(CRAWL)
+            new = [i for i in now if i[0] == text][0]
+            assert new[1] >= new[4] - 60, "from off the right-hand end (it moves three hundred a second here)"
+            for old in now:
+                if old[0] != text:  # the one before, if it's still there, is just going under the name
+                    assert old[2] <= old[3] + 28 + 45, ("the next only comes on as the last is leaving", old)
+        arrives("Second story")
+        assert abs(p.eval(name) - at) < 1, "the name never moves"
+        p.wait_for("[...newsBox.querySelectorAll('.item')].every(i => i.textContent !== 'First story here')", 5)
+        arrives("First story here")  # round again
     finally:
         p.close()
 
@@ -359,7 +344,8 @@ def test_the_headline_sits_level_with_the_date_with_or_without_a_border(tmp_path
         try:
             p.wait_for(ON % "news" + " && " + ON % "caption" + (" && document.body.classList.contains('framed')" if framed else ""), 10)
             date = p.eval(f"{BASELINE}(document.getElementById('caption'))")
-            line = p.eval(f"{BASELINE}(newsBox.querySelector('.text'))")
+            p.wait_for("!!newsBox.querySelector('.item')", 5)
+            line = p.eval(f"{BASELINE}(newsBox.querySelector('.item'))")
             assert abs(date - line) < 1, (framed, date, line)
         finally:
             p.close()
