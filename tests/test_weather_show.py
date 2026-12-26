@@ -9,6 +9,7 @@ import pytest
 import config
 import settings as settings_mod
 import show
+import news
 import weather
 from settings import clean, clean_flat, flat
 from show import Api, Feeder
@@ -47,13 +48,25 @@ def test_the_town_and_units_are_shared_and_the_rest_is_per_profile():
     assert (nana["weather_at"], nana["weather_days"], nana["news"], nana["units"]) == ("top", "highs_lows", True, "fahrenheit")
 
 
-def test_the_news_skips_quiz_and_watch_to_start_with_and_the_words_are_tidied():
-    assert clean_flat({})["news_skip"] == ["Quiz", "Watch"], "an old profile gets the two as well"
-    assert clean_flat({"news_skip": []})["news_skip"] == [], "both removed stays removed"
-    assert clean_flat({"news_skip": ["  sport  ", "Sport", "", 7, "x" * 60]})["news_skip"] == ["sport", "x" * 40]
-    assert clean_flat({"news_skip": "Quiz"})["news_skip"] == ["Quiz", "Watch"]
-    s = clean({"profiles": {"Home": {"news_skip": ["Sport"]}, "Nana": {}}})
-    assert flat(s, "Home")["news_skip"] == ["Sport"] and flat(s, "Nana")["news_skip"] == ["Quiz", "Watch"], "per profile"
+def test_news_from_the_bbc_with_a_fade_and_each_source_keeps_its_own_skip_words():
+    # Ben, 26 Dec 2026: "Filters should only apply to each news source", Fade by default, the four plus three US ones
+    s = clean_flat({})
+    assert (s["news_from"], s["news_shade"], s["news_skips"]) == ("bbc", "fade", {"bbc": ["Quiz*", "Watch*"]})
+    assert list(news.SOURCES) == ["bbc", "sky", "aljazeera", "rnz", "nyt", "cbs", "nbc"]
+    for k in news.SOURCES:
+        assert clean_flat({"news_from": k})["news_from"] == k
+    assert clean_flat({"news_from": "cnn", "news_shade": "black"})["news_from"] == "bbc"
+    assert clean_flat({"news_shade": "black"})["news_shade"] == "fade"
+    assert [clean_flat({"news_shade": v})["news_shade"] for v in ("band", "none")] == ["band", "none"]
+    skips = clean_flat({"news_skips": {"bbc": [], "sky": ["  live  ", "Live", "", 7, "*", "x" * 60], "cnn": ["x"]}})["news_skips"]
+    assert skips == {"bbc": [], "sky": ["live", "x" * 40]}, "the BBC's both removed stays removed; an unknown source goes"
+    assert clean_flat({"news_skips": {"sky": ["Live*"]}})["news_skips"] == {"bbc": ["Quiz*", "Watch*"], "sky": ["Live*"]}
+    assert clean_flat({"news_skip": ["Sport"]})["news_skips"] == {"bbc": ["Quiz*", "Watch*"]}, "last night's list goes"
+    whole = clean({"news_skips": {"sky": ["Live*"]}, "profiles": {"Home": {"news_from": "sky"}, "Nana": {"news_shade": "band"}}})
+    assert "news_skips" not in whole["profiles"]["Home"], "shared, not per profile"
+    home, nana = flat(whole, "Home"), flat(whole, "Nana")
+    assert (home["news_from"], home["news_skips"]["sky"]) == ("sky", ["Live*"])
+    assert (nana["news_from"], nana["news_shade"], nana["news_skips"]["sky"]) == ("bbc", "band", ["Live*"])
 
 
 # ---- the show's side
@@ -69,7 +82,11 @@ def test_no_weather_without_a_town_and_the_units_follow_the_country_unless_chose
     assert made(place={**HOVE, "country_code": "US"}, units="celsius")[0].unit == "celsius", "the expat in Texas"
     assert made(place=HOVE, units="fahrenheit")[0].unit == "fahrenheit"
     assert made(place=HOVE, weather=False, news=False) == (None, None)
-    assert made()[1].skip == ["Quiz", "Watch"] and made(news_skip=["Sport"])[1].skip == ["Sport"]
+    bbc = made()[1]
+    assert (bbc.source, bbc.name, bbc.skip) == ("bbc", "BBC News", ["Quiz*", "Watch*"])
+    sky = made(news_from="sky", news_skips={"bbc": ["Quiz*"], "sky": ["Live*"]})[1]
+    assert (sky.source, sky.name, sky.skip, sky.kept.key) == ("sky", "Sky News", ["Live*"], news.SOURCES["sky"][1])
+    assert made(news_from="rnz")[1].skip == [], "a source with no words skips nothing"
 
 
 def test_the_page_gets_the_weather_and_news_or_none_and_never_an_error(tmp_path):
@@ -277,31 +294,39 @@ LONG = ("Watch: Royals attend Christmas Day church service at Sandringham as cro
         "to wish the family a happy Christmas and the King reads his message")
 
 
-def test_a_headline_types_itself_out_on_one_line_and_a_long_one_in_pieces(tmp_path):
+def test_a_headline_types_out_and_a_long_one_slides_left_under_the_name(tmp_path):
     # Ben, 25 Dec 2026: "the news headlines don't have the type-out effect, and cut-off before they finish",
-    # then "keep BBC headlines on one line, just retype the new line over the first line"
+    # then 26 Dec: "if the 'BBC News' didn't move, and the line once completed along it's initial length then
+    # scrolled left into the 'BBC News' prefix while the remainder of the text typed out"
     p = show_page(tmp_path, (400, 300))
+    name = "newsBox.querySelector('.src').getBoundingClientRect().left"
+    box = "(() => { const r = newsBox.getBoundingClientRect(); return [r.left, r.right, r.height]; })()"
+    shown = "(() => { const l = newsBox.querySelector('.line').getBoundingClientRect(), d = newsBox.querySelector('.done').getBoundingClientRect(); return [d.left < l.left, d.right <= l.right + 1, l.right - d.right]; })()"
     try:
+        short = json.dumps({"source": "Sky News", "headlines": ["Short one"]})
+        p.eval(f"pywebview.api.news = async () => ({short}); out.news = {short}; out.headline = -1; nextHeadline(); true")
+        p.wait_for("!newsBox.classList.contains('typing')", 10)
+        at = p.eval(name)
+        assert p.eval("newsBox.querySelector('.src').textContent") == "Sky News", "the source's own name"
+        assert p.eval("newsBox.querySelector('.line').classList.contains('scrolled')") is False, "a short one doesn't move"
+        assert p.eval(shown)[0] is False
         feed = json.dumps({"source": "BBC News", "headlines": [LONG]})
         p.eval(f"pywebview.api.news = async () => ({feed}); out.news = {feed}; out.headline = -1; nextHeadline(); true")
-        parts = p.eval(f"pieces({json.dumps(LONG)})")
-        assert len(parts) == 2 and " ".join(parts) == LONG, "cut at a space into two pieces"
         p.eval("new Promise(r => setTimeout(r, 600))")
         part = p.eval("newsBox.querySelector('.done').textContent")
-        assert 0 < len(part) < len(parts[0]) and parts[0].startswith(part), "typing the first piece"
-        assert p.eval("newsBox.classList.contains('typing')")
-        assert p.eval("getComputedStyle(newsBox.querySelector('.rest')).color") == "rgba(0, 0, 0, 0)", "the rest laid out, unseen"
-        one = "(() => { const r = newsBox.getBoundingClientRect(); return [r.left, r.right, r.height, newsBox.scrollWidth <= newsBox.clientWidth]; })()"
-        p.wait_for(f"newsBox.querySelector('.done').textContent === {json.dumps(parts[0])}", 10)
-        box = p.eval(one)
-        assert box[0] >= 320 and box[1] <= 1600, "clear of the weather's column"
-        assert box[2] < 35 and box[3], "one line, nothing cut off"
-        assert p.eval("newsBox.classList.contains('typing')"), "held, then the next piece"
+        assert 0 < len(part) < len(LONG) and LONG.startswith(part), "typing, part way"
+        assert p.eval("newsBox.classList.contains('typing')") and not p.eval("newsBox.querySelector('.line').classList.contains('scrolled')")
+        assert abs(p.eval(name) - at) < 1, "the name stays put"
+        p.wait_for("newsBox.querySelector('.line').classList.contains('scrolled')", 10)
+        assert p.eval("newsBox.classList.contains('typing')"), "full, and still typing as it slides"
         p.wait_for("!newsBox.classList.contains('typing')", 10)
-        assert p.eval("newsBox.querySelector('.done').textContent") == parts[1], "typed over the first"
-        box = p.eval(one)
-        assert box[2] < 35 and box[3] and box[0] >= 320 and box[1] <= 1600
-        assert p.eval("pieces('Short one')") == ["Short one"]
+        assert p.eval("newsBox.querySelector('.done').textContent") == LONG
+        p.eval("new Promise(r => setTimeout(r, 200))")  # the last slide
+        start_hidden, end_shown, gap = p.eval(shown)
+        assert start_hidden and end_shown and gap < 12, "slid left: the start under the name, the last word showing at the end"
+        assert abs(p.eval(name) - at) < 1, "the name still hasn't moved"
+        left, right, height = p.eval(box)
+        assert left >= 320 and right <= 1600 and height < 35, "one line, clear of the weather's column"
         # the minute's fresh feed brings the same headline: not typed again
         p.eval("showHeadline(); true")
         assert not p.eval("newsBox.classList.contains('typing')")
@@ -309,19 +334,62 @@ def test_a_headline_types_itself_out_on_one_line_and_a_long_one_in_pieces(tmp_pa
         p.close()
 
 
-def test_the_skip_row_adds_and_removes_words(settings_page):
+def test_the_shade_is_a_fade_by_default_a_band_or_none_and_follows_the_news(tmp_path):
+    # Ben, 26 Dec 2026: "the text would look better behind a background ... a fade to a darker colour",
+    # then "I like both, include as an option, A/B/None etc. let's go with A by default"
+    p = show_page(tmp_path, (400, 300))
+    rect = "(() => { const r = shadeBox.getBoundingClientRect(), n = newsBox.getBoundingClientRect(); return [r.top, r.bottom, r.left, r.right, n.top, n.bottom]; })()"
+    try:
+        p.wait_for(ON % "news", 5)
+        assert p.eval("shadeBox.className") == "fade bottom on"
+        top, bottom, left, right, ntop, nbottom = p.eval(rect)
+        assert bottom == 1080 and left == 0 and right == 1920 and top < ntop - 60, "from the bottom edge to well above the line"
+        order = p.eval("[...document.body.children].map(e => e.id).filter(i => ['shade', 'frame', 'caption', 'news'].includes(i))")
+        assert order == ["shade", "frame", "caption", "news"], "under the border, the date and the news"
+        p.eval("out.settings.news_shade = 'band'; placeNews(); true")
+        top, bottom, left, right, ntop, nbottom = p.eval(rect)
+        assert p.eval("shadeBox.className") == "band bottom on"
+        assert top < ntop and bottom > nbottom and abs((top + bottom) / 2 - (ntop + nbottom) / 2) < 6, "a band centred on the line"
+        assert 240 < left < 320 and 1600 < right < 1680
+        p.eval("out.settings.news_at = 'top'; out.settings.news_shade = 'fade'; placeNews(); true")
+        top, bottom, left, right, ntop, nbottom = p.eval(rect)
+        assert p.eval("shadeBox.className") == "fade top on" and top == 0 and bottom > nbottom + 60, "from the top edge when the news is at the top"
+        p.eval("out.settings.news_shade = 'none'; placeNews(); true")
+        assert not p.eval(ON % "shade")
+        p.eval("out.settings.news_shade = 'fade'; placeNews(); true")
+        p.eval(KEY % "n")
+        assert not p.eval(ON % "news") and not p.eval(ON % "shade"), "N takes the shade with the news"
+    finally:
+        p.close()
+
+
+def test_settings_picks_the_source_and_shade_and_each_source_keeps_its_own_skip_words(settings_page):
     p = settings_page
     p.eval(f"fill({json.dumps(settings_mod.flat(settings_mod.DEFAULTS))}); true")
     chips = "[...document.querySelectorAll('#skipWords .chip')].map(c => c.firstChild.textContent.trim())"
-    assert p.eval(chips) == ["Quiz", "Watch"]
-    p.eval("const a = document.getElementById('skipAdd'); a.value = '  Sport  '; a.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'})); true")
-    p.eval("a.value = 'sport'; a.dispatchEvent(new Event('change')); true")
-    assert p.eval(chips) == ["Quiz", "Watch", "Sport"], "added once"
-    assert p.eval("a.value") == ""
+    pick = "document.getElementById('newsFrom').value = '%s'; document.getElementById('newsFrom').dispatchEvent(new Event('change')); true"
+    assert p.eval("[...document.querySelectorAll('#newsFrom option')].map(o => [o.value, o.textContent])") == [[k, n] for k, (n, _) in news.SOURCES.items()]
+    v = p.eval("flatValues()")
+    assert (v["news_from"], v["news_shade"], v["news_skips"]) == ("bbc", "fade", {"bbc": ["Quiz*", "Watch*"]})
+    assert p.eval(chips) == ["Quiz*", "Watch*"]
+    p.eval("const a = document.getElementById('skipAdd'); a.value = '  Live*  '; a.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'})); true")
+    p.eval("a.value = 'live*'; a.dispatchEvent(new Event('change')); true")
+    p.eval("a.value = '*'; a.dispatchEvent(new Event('change')); true")
+    assert p.eval(chips) == ["Quiz*", "Watch*", "Live*"], "added once, and a star alone isn't a word"
+    p.eval(pick % "sky")
+    assert p.eval(chips) == [], "Sky has its own list"
+    p.eval("a.value = 'Sport'; a.dispatchEvent(new Event('change')); true")
+    p.eval(pick % "bbc")
     p.eval("document.querySelectorAll('#skipWords .chip')[0].click(); true")
-    assert p.eval("flatValues().news_skip") == ["Watch", "Sport"]
-    p.eval(f"fill({json.dumps({**settings_mod.flat(settings_mod.DEFAULTS), 'news_skip': []})}); true")
-    assert p.eval(chips) == [] and p.eval("flatValues().news_skip") == []
+    p.eval("document.querySelector('#newsShade [data-shade=band]').click(); true")
+    p.eval(pick % "sky")
+    v = p.eval("flatValues()")
+    assert (v["news_from"], v["news_shade"]) == ("sky", "band")
+    assert v["news_skips"] == {"bbc": ["Watch*", "Live*"], "sky": ["Sport"]}
+    assert "news_skips" not in p.eval("profileValue()") and p.eval("values().news_skips") == v["news_skips"], "shared"
+    # a profile's own settings carry no skip words, so switching profiles keeps them
+    p.eval(f"fill({json.dumps({k: v for k, v in settings_mod.DEFAULTS['profiles']['Home'].items()})}); true")
+    assert p.eval("flatValues().news_skips") == v["news_skips"] and p.eval("flatValues().news_from") == "bbc"
 
 
 def test_in_prints_the_column_goes_once_a_print_lands_in_it(tmp_path):

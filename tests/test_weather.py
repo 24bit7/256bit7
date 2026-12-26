@@ -181,3 +181,33 @@ def test_headlines_with_a_skip_word_are_left_out_and_ten_still_shown(tmp_path):
     assert n.now()["headlines"][:2] == ["Christmas truce ends", "Watchdog fines bank"] and len(n.now()["headlines"]) == 10
     n.skip = []  # the words are checked each time, so a change needs no new fetch
     assert n.now()["headlines"][0] == SKIPPY[0]
+
+
+STARRY = ["Quiz of the Year 2026", "Quizmas cheer: our annual showdown returns", "Another Money Talks Christmas quiz",
+          "A quizzical look at the year", "Watch: Thousands swim", "Watchdog fines bank", "What to watch this week"]
+
+
+def test_a_star_matches_the_start_the_end_or_anywhere(tmp_path):
+    # Ben, 26 Dec 2026: "you might have the star before or at the end the word, or on both sides of the word and get different effects"
+    def left(*words):
+        return [t for t in STARRY if t not in news.shown(STARRY, list(words))]
+    assert left("Quiz*") == ["Quiz of the Year 2026", "Quizmas cheer: our annual showdown returns"], "starts with"
+    assert left("*quiz") == ["Another Money Talks Christmas quiz"], "ends with"
+    assert left("*quiz*") == STARRY[:4], "anywhere, even inside a word"
+    assert left("quiz") == ["Quiz of the Year 2026", "Another Money Talks Christmas quiz"], "the whole word anywhere"
+    assert left("Watch*") == ["Watch: Thousands swim", "Watchdog fines bank"]
+    assert left("*the*year*") == ["Quiz of the Year 2026", "A quizzical look at the year"], "stars between words too"
+    assert left("*", "  ") == [], "a star alone skips nothing"
+
+
+def test_seven_sources_each_read_from_its_own_feed_under_its_own_name(tmp_path):
+    asked = []
+    feed = b"<rss><channel><item><title>Russian \xe2\x80\x8bmilitary aircraft\xe2\x80\x8c suspected</title></item></channel></rss>"
+    n = news.News(tmp_path / "news.json", get=lambda url: asked.append(url) or feed, background=False, source="sky")
+    assert n.now() == {"source": "Sky News", "headlines": ["Russian military aircraft suspected"]}, "Sky's invisible spaces gone"
+    assert asked == ["https://feeds.skynews.com/feeds/rss/home.xml"]
+    rnz = news.News(tmp_path / "news.json", get=lambda url: asked.append(url) or FEED, background=False, source="rnz")
+    assert rnz.now()["source"] == "RNZ" and asked[-1] == news.SOURCES["rnz"][1], "another source: Sky's cache isn't used"
+    assert news.News(tmp_path / "n2.json", get=lambda url: FEED, background=False, source="cnn").name == "BBC News"
+    assert {k: v[0] for k, v in news.SOURCES.items()} == {"bbc": "BBC News", "sky": "Sky News", "aljazeera": "Al Jazeera", "rnz": "RNZ",
+                                                          "nyt": "New York Times", "cbs": "CBS News", "nbc": "NBC News"}

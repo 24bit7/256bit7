@@ -25,8 +25,9 @@ Windows runs. A file from before profiles becomes a single profile called Home.
 The weather and the news (Ben, 25 Dec 2026), both on by default. The town, the place Open-Meteo
 found for it and the units are shared, one house, one town; `units` "" means from the town's
 country. Per profile: `weather`, `weather_days` (highs, or highs and lows), `rain_chart`,
-`weather_at` (left and right sit beside the photo, top and bottom over it), `news`, `news_at` and
-`news_skip`, words that leave a headline out, Quiz and Watch to start with (news.py).
+`weather_at` (left and right sit beside the photo, top and bottom over it), `news`, `news_from` (which
+source, news.SOURCES), `news_at` and `news_shade` (a fade or a band behind the line, Ben, 26 Dec 2026).
+`news_skips` {source: words} is shared: the words are about the source, not who's watching (news.py).
 `borders` (Ben, 25 Dec 2026, off by default, per profile) draws a rule's or a birthday's border
 round the screen (rules.BORDERS).
 The show and the Today line work on one profile at a time, flattened (`flat`).
@@ -34,6 +35,7 @@ The show and the Today line work on one profile at a time, flattened (`flat`).
 import json
 from pathlib import Path
 
+import news as news_mod
 import rules as rules_mod
 
 EFFECTS = ("fade", "slide", "drift", "prints", "wipe", "split", "clock", "zoom", "cube", "flip", "doors", "blinds", "checkerboard")
@@ -42,7 +44,8 @@ FLAT_DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption
             "source": False, "sources": {}, "on_this_day": False, "otd_every": 7, "otd_linger": 15,
             "birthdays": {}, "text_size": 0.8, "rules": [rules_mod.rule_to_dict(r) for r in rules_mod.DEFAULT_RULES],
             "weather": True, "weather_days": "highs", "rain_chart": True, "weather_at": "right",
-            "news": True, "news_at": "bottom", "news_skip": ["Quiz", "Watch"], "borders": False, "town": "", "place": None, "units": ""}
+            "news": True, "news_from": news_mod.DEFAULT, "news_at": "bottom", "news_shade": "fade",
+            "news_skips": news_mod.SKIP_DEFAULTS, "borders": False, "town": "", "place": None, "units": ""}
 SHOW_NAMES = {"everything": "Everything", "people": "People", "people_and_scenery": "People and scenery"}
 HOLD_MIN, HOLD_MAX = 3, 120
 EVERY_MIN, EVERY_MAX = 2, 100
@@ -50,10 +53,11 @@ TEXT_MIN, TEXT_MAX = 0.6, 1.4  # the settings window's text, changed with Ctrl a
 WEATHER_DAYS = ("highs", "highs_lows")
 WEATHER_AT = ("left", "right", "top", "bottom")
 NEWS_AT = ("top", "bottom")
-SKIP_MAX, WORD_MAX = 30, 40  # news_skip: how many words, and how long each
+NEWS_SHADE = ("fade", "band", "none")
+SKIP_MAX, WORD_MAX = 30, 40  # news_skips: how many words a source has, and how long each
 UNITS = ("", "celsius", "fahrenheit")  # "": from the town's country (weather.units_for)
 TOWN_MAX = 80
-SHARED = ("sources", "birthdays", "text_size", "town", "place", "units")  # one house, one town
+SHARED = ("sources", "birthdays", "text_size", "town", "place", "units", "news_skips")  # one house, one town
 PROFILE_KEYS = tuple(k for k in FLAT_DEFAULTS if k not in SHARED)
 FIRST_PROFILE = "Home"
 FIRST_SEEDED = ("Christmas", "Halloween", "Guy Fawkes Night", "Easter weekend")  # the pre-built rules before April Fools
@@ -113,6 +117,7 @@ def clean_flat(raw):
     values put right: unknown effects dropped, at least one effect kept, the hold
     time within sense, switches made true or false."""
     s = dict(FLAT_DEFAULTS)
+    s["news_skips"] = {k: list(v) for k, v in news_mod.SKIP_DEFAULTS.items()}
     if isinstance(raw, dict):
         effects = raw.get("effects")
         if isinstance(effects, list):
@@ -145,16 +150,19 @@ def clean_flat(raw):
             pass
         if raw.get("show") in SHOW:
             s["show"] = raw["show"]
-        for k, allowed in (("weather_days", WEATHER_DAYS), ("weather_at", WEATHER_AT), ("news_at", NEWS_AT), ("units", UNITS)):
+        for k, allowed in (("weather_days", WEATHER_DAYS), ("weather_at", WEATHER_AT), ("news_at", NEWS_AT), ("news_shade", NEWS_SHADE),
+                           ("news_from", tuple(news_mod.SOURCES)), ("units", UNITS)):
             if raw.get(k) in allowed:
                 s[k] = raw[k]
-        if isinstance(raw.get("news_skip"), list):  # a list, even empty: the starting two may have been removed
-            words = []
-            for w in raw["news_skip"]:
-                w = " ".join(str(w).split())[:WORD_MAX] if isinstance(w, str) else ""
-                if w and w.lower() not in (x.lower() for x in words):
-                    words.append(w)
-            s["news_skip"] = words[:SKIP_MAX]
+        if isinstance(raw.get("news_skips"), dict):  # a list, even empty, stays: the starting words may have been removed
+            for source, given in raw["news_skips"].items():
+                if source in news_mod.SOURCES and isinstance(given, list):
+                    words = []
+                    for w in given:
+                        w = " ".join(w.split())[:WORD_MAX] if isinstance(w, str) else ""
+                        if w.replace("*", "").strip() and w.lower() not in (x.lower() for x in words):
+                            words.append(w)
+                    s["news_skips"][source] = words[:SKIP_MAX]
         if isinstance(raw.get("town"), str):
             s["town"] = " ".join(raw["town"].split())[:TOWN_MAX]
         s["place"] = clean_place(raw.get("place"))

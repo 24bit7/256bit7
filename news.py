@@ -1,13 +1,21 @@
-r"""A headline along the bottom of the show (Ben, 25 Dec 2026), from BBC News's top stories feed.
+r"""A headline along the bottom of the show (Ben, 25 Dec 2026), from a news source's top stories feed.
 
-The feed is free, needs no key, and the BBC says it changes every fifteen minutes, so it's read
-that often while a show runs (kept.py). The page shows the top ten in turn, a new one with each
-photo. A feed more than two hours old isn't shown at all.
+The feeds are free and need no key. Each is read every fifteen minutes while a show runs (kept.py).
+The page shows the top ten in turn, a new one with each photo. A feed more than two hours old isn't
+shown at all.
 
-Skip (Ben, 25 Dec 2026: quizzes and "Watch:" videos are no use on a screensaver): a headline with
-any of the profile's `news_skip` words in it, as a whole word in any case, is left out. Up to thirty
-are kept so the ten shown are still ten after skipping, and the words are checked each time the show
-asks, so a change needs no new fetch.
+Sources (Ben, 26 Dec 2026): the BBC, Sky News, Al Jazeera, RNZ, the New York Times, CBS News and NBC
+News, one per profile (`news_from`). Each was tried on 26 Dec 2026 and gave at least ten current
+headlines. Left out: Reuters (no public feeds since 2020), CNN and the Wall Street Journal (feeds
+frozen years ago), AP and USA Today (refused), and the Guardian, the FT, the Economist and NPR, whose
+feeds read more like features than news, or ran short.
+
+Skip (Ben, 25 and 26 Dec 2026: quizzes and "Watch:" videos are no use on a screensaver): each source
+has its own words (`news_skips`). A word on its own leaves out a headline with that whole word in it,
+in any case. A star matches against the whole headline: "Quiz*" starts with Quiz, "*quiz" ends with
+it, "*quiz*" has it anywhere, even inside a word. Up to thirty headlines are kept so the ten shown are
+still ten after skipping, and the words are checked each time the show asks, so a change needs no new
+fetch.
 """
 import re
 import time
@@ -16,8 +24,20 @@ import xml.etree.ElementTree as ET
 import kept
 from kept import Kept
 
-FEED = "https://feeds.bbci.co.uk/news/rss.xml"
-SOURCE = "BBC News"
+SOURCES = {  # key: (the name on screen, the feed)
+    "bbc": ("BBC News", "https://feeds.bbci.co.uk/news/rss.xml"),
+    "sky": ("Sky News", "https://feeds.skynews.com/feeds/rss/home.xml"),
+    "aljazeera": ("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml"),
+    "rnz": ("RNZ", "https://www.rnz.co.nz/rss/national.xml"),
+    "nyt": ("New York Times", "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml"),
+    "cbs": ("CBS News", "https://www.cbsnews.com/latest/rss/main"),
+    "nbc": ("NBC News", "https://feeds.nbcnews.com/nbcnews/public/news"),
+}
+DEFAULT = "bbc"
+SKIP_DEFAULTS = {"bbc": ["Quiz*", "Watch*"]}  # the BBC's quizzes and "Watch:" videos
+FEED = SOURCES[DEFAULT][1]
+SOURCE = SOURCES[DEFAULT][0]
+INVISIBLE = re.compile("[\u00ad\u200b-\u200f\u2060\ufeff]")  # Sky's headlines hide zero-width spaces
 EVERY = 15 * 60
 STALE = 2 * 60 * 60
 TOP = 10
@@ -31,7 +51,7 @@ def headlines(xml):
     root = ET.fromstring(xml)
     out = []
     for item in root.iter("item"):
-        title = " ".join((item.findtext("title") or "").split())
+        title = " ".join(INVISIBLE.sub("", item.findtext("title") or "").split())
         if title and title not in out:
             out.append(title)
         if len(out) == KEEP:
@@ -39,13 +59,20 @@ def headlines(xml):
     return out
 
 
+def pattern(word):
+    """One skip word as a regular expression: whole word anywhere, or with stars, the whole headline."""
+    word = " ".join(word.split())
+    if "*" in word:
+        return "^" + ".*".join(re.escape(part) for part in word.split("*")) + "$"
+    return r"(?<!\w)" + re.escape(word) + r"(?!\w)"
+
+
 def skipping(words):
-    """A test for a headline with any of the words in it, whole, in any case. None when there are none."""
-    words = [w for w in (words or []) if isinstance(w, str) and w.strip()]
+    """A test for a headline that any of the words leaves out, in any case. None when there are none."""
+    words = [w for w in (words or []) if isinstance(w, str) and w.replace("*", "").strip()]
     if not words:
         return None
-    pattern = re.compile("|".join(r"(?<!\w)" + re.escape(" ".join(w.split())) + r"(?!\w)" for w in words), re.IGNORECASE)
-    return pattern.search
+    return re.compile("|".join(f"(?:{pattern(w)})" for w in words), re.IGNORECASE | re.DOTALL).search
 
 
 def shown(titles, skip=()):
@@ -57,11 +84,14 @@ def shown(titles, skip=()):
 class News:
     """The show's headlines: {source, headlines} or None. Never waits on the internet (kept.py)."""
 
-    def __init__(self, path, log=None, get=None, clock=time.time, background=True, skip=()):
+    def __init__(self, path, log=None, get=None, clock=time.time, background=True, skip=(), source=DEFAULT):
+        self.source = source if source in SOURCES else DEFAULT
+        self.name, feed = SOURCES[self.source]
         self.skip = list(skip or ())
-        self.kept = Kept(path, lambda: headlines((get or kept.http_get)(FEED)), FEED, EVERY, STALE, log=log, clock=clock,
+        # keyed on the feed, so another source's cached headlines are never shown under this name
+        self.kept = Kept(path, lambda: headlines((get or kept.http_get)(feed)), feed, EVERY, STALE, log=log, clock=clock,
                          background=background)
 
     def now(self):
         titles = shown(self.kept.get() or [], self.skip)
-        return {"source": SOURCE, "headlines": titles} if titles else None
+        return {"source": self.name, "headlines": titles} if titles else None

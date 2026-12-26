@@ -162,16 +162,26 @@
   #weather.strip .day > span:first-child { font-size: 16px; }
   #weather.strip .day svg { width: 38px; height: 38px; margin: 6px 0; }
   #weather.strip h3.five { display: none; }
-  /* The headline types itself out (Ben, 25 Dec 2026). The whole line is laid out from the start, the
-     untyped part see-through, so it doesn't shift as it types. Always one line: a long headline is typed
-     in pieces, each over the last (typeHeadline). */
-  #news { left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 640px); text-align: center;
-    line-height: 1.3; font-size: 22px; letter-spacing: .01em; bottom: 26px; white-space: nowrap; overflow: hidden; }
-  #news .measure { position: absolute; visibility: hidden; white-space: pre; }
-  #news .rest { color: transparent; text-shadow: none; }
-  #news.typing .rest { border-left: 2px solid #fff; margin-left: -2px; animation: caret 900ms steps(1) infinite; }
+  /* The headline types itself out (Ben, 25 Dec 2026), on one line with the source's name fixed at its left;
+     once the line is full the text slides left under the name as the rest types (Ben, 26 Dec 2026). */
+  #news { left: 50%; transform: translateX(-50%); width: calc(100vw - 640px); display: flex; align-items: baseline;
+    line-height: 1.3; font-size: 22px; letter-spacing: .01em; bottom: 26px; white-space: nowrap; }
+  #news .line { flex: 1; min-width: 0; overflow: hidden; }
+  #news .line.scrolled { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px); mask-image: linear-gradient(to right, transparent 0, #000 28px); }
+  #news .text { display: inline-block; transition: transform 90ms linear; }
+  #news .caret { display: inline-block; width: 0; height: 1em; vertical-align: -.12em; border-left: 2px solid transparent; }
+  #news.typing .caret { border-left-color: #fff; animation: caret 900ms steps(1) infinite; }
   @keyframes caret { 50% { border-left-color: transparent; } }
-  #news .src { font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: .75; margin-right: 12px; }
+  /* The shade behind it (Ben, 26 Dec 2026): a fade from the screen's edge, or a soft band behind the line */
+  #shade { position: fixed; pointer-events: none; opacity: 0; transition: opacity 600ms ease; }
+  #shade.on { opacity: 1; }
+  #shade.fade { left: 0; right: 0; }
+  #shade.fade.bottom { background: linear-gradient(to bottom, rgba(8,10,16,0), rgba(8,10,16,.72)); }
+  #shade.fade.top { background: linear-gradient(to top, rgba(8,10,16,0), rgba(8,10,16,.72)); }
+  #shade.band { left: 50%; transform: translateX(-50%); width: calc(100vw - 520px); height: 54px; border-radius: 27px;
+    background: rgba(8,10,16,.6); filter: blur(2px);
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent); }
+  #news .src { flex: none; font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: .75; margin-right: 12px; }
   /* Borders (Ben, 25 Dec 2026): round the whole screen on a rule's days or a birthday, under the
      weather and the news, while the Borders setting is on. The date and the headline step inside. */
   #frame { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1200ms ease; }
@@ -189,6 +199,7 @@
 <div id="backdrop"></div>
 <div id="stage"></div>
 <div id="table"></div>
+<div id="shade"></div>
 <div id="frame"></div>
 <div id="caption"></div>
 <div id="weather"></div>
@@ -411,7 +422,7 @@ const ICONS = {
   thunder: '<path d="M13 31h22a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0-1 13z"/><path d="M25 33l-4 6h6l-3 6"/>',
 };
 const out = { weather: null, news: null, weatherOn: true, newsOn: true, fits: true, headline: -1, settings: {} };
-const weatherBox = document.getElementById('weather'), newsBox = document.getElementById('news');
+const weatherBox = document.getElementById('weather'), newsBox = document.getElementById('news'), shadeBox = document.getElementById('shade');
 function icon(name) {
   return `<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.cloud}</svg>`;
 }
@@ -451,6 +462,14 @@ function placeNews() {
   newsBox.style.top = at === 'top' ? gap + 'px' : 'auto';
   newsBox.style.bottom = at === 'bottom' ? gap + 'px' : 'auto';
   newsBox.classList.toggle('on', on);
+  // the shade: a fade from the edge reaching a little past the line, or a band centred on it
+  const shade = ['fade', 'band'].includes(s.news_shade) ? s.news_shade : s.news_shade === 'none' ? '' : 'fade';
+  shadeBox.className = shade ? shade + ' ' + at : '';
+  const edgeAt = shade === 'fade' ? 0 : gap - 12;
+  shadeBox.style.height = shade === 'fade' ? gap + 120 + 'px' : '';
+  shadeBox.style.top = at === 'top' ? edgeAt + 'px' : 'auto';
+  shadeBox.style.bottom = at === 'bottom' ? edgeAt + 'px' : 'auto';
+  shadeBox.classList.toggle('on', on && !!shade);
 }
 const TYPE_MS = 33;  // about thirty letters a second: most headlines in two or three seconds
 let typing = null;
@@ -461,46 +480,21 @@ function showHeadline() {
   if (list[out.headline] !== out.typed) typeHeadline(list[out.headline]);  // the minute's fresh feed doesn't retype it
   placeNews();
 }
-const HOLD_MS = 1500;  // a long headline's first piece stays this long before the next is typed over it
-function pieces(text) {
-  // the headline cut at spaces into pieces that each fit the line beside the source
-  // measured in spans added to the box and taken away again, so what's showing isn't touched
-  const src = document.createElement('span'), measure = document.createElement('span');
-  src.className = 'src measure'; src.textContent = out.news.source; measure.className = 'measure';
-  newsBox.append(src, measure);
-  const room = (parseFloat(getComputedStyle(newsBox).maxWidth) || window.innerWidth - 640)
-    - src.offsetWidth - parseFloat(getComputedStyle(src).marginRight) - 4;
-  const fits = t => { measure.textContent = t; return measure.offsetWidth <= room; };
-  const cut = [];
-  let line = '';
-  for (const word of text.split(' ')) {
-    const longer = line ? line + ' ' + word : word;
-    if (!line || fits(longer)) line = longer;
-    else { cut.push(line); line = word; }
-  }
-  cut.push(line);
-  src.remove(); measure.remove();
-  return cut;
-}
 function typeHeadline(text) {
+  // the source's name stays put; once the line is full the text slides left under it as the rest types
   out.typed = text;
   clearInterval(typing);
-  const parts = pieces(text);
-  let part = 0, n = 0, wait = 0, done, rest;
-  const lay = () => {
-    newsBox.innerHTML = `<span class="src">${esc(out.news.source)}</span><span class="done"></span><span class="rest">${esc(parts[part])}</span>`;
-    done = newsBox.querySelector('.done'); rest = newsBox.querySelector('.rest');
-  };
-  lay();
+  newsBox.innerHTML = `<span class="src">${esc(out.news.source)}</span><span class="line"><span class="text"><span class="done"></span><span class="caret"></span></span></span>`;
+  const line = newsBox.querySelector('.line'), words = newsBox.querySelector('.text'), done = newsBox.querySelector('.done');
+  let n = 0;
   newsBox.classList.add('typing');
   typing = setInterval(() => {
-    if (wait) { if (--wait === 0) { part++; n = 0; lay(); } return; }
-    const piece = parts[part];
     n++;
-    done.textContent = piece.slice(0, n); rest.textContent = piece.slice(n);
-    if (n < piece.length) return;
-    if (part + 1 < parts.length) wait = Math.round(HOLD_MS / TYPE_MS);
-    else { clearInterval(typing); newsBox.classList.remove('typing'); }
+    done.textContent = text.slice(0, n);
+    const over = Math.max(0, words.offsetWidth - line.clientWidth + 4);
+    words.style.transform = over ? `translateX(${-over}px)` : '';
+    line.classList.toggle('scrolled', over > 0);
+    if (n >= text.length) { clearInterval(typing); newsBox.classList.remove('typing'); }
   }, TYPE_MS);
 }
 function nextHeadline() { out.headline++; showHeadline(); }  // a new one with each new photo
