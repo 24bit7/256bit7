@@ -34,7 +34,6 @@ RAIN_FROM = 50  # "Rain from 1 pm" once an hour ahead has this chance or more
 FAHRENHEIT = {"US", "PR", "GU", "VI", "AS", "MP", "UM", "BS", "BZ", "KY", "PW", "LR", "MH", "FM"}
 # where the wind is in miles an hour: the UK and its islands, the US and its territories
 MILES = {"GB", "IM", "JE", "GG", "US", "PR", "GU", "VI", "AS", "MP", "UM"}
-POINTS = ("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")
 DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 # WMO weather codes, as Open-Meteo gives them: (words by day, words by night, icon by day, icon by night)
@@ -101,7 +100,7 @@ def find_place(text, get=None):
 def fetch(place, unit, get=None):
     get = get or kept.http_get
     params = {"latitude": place["lat"], "longitude": place["lon"], "timezone": "auto", "forecast_days": DAYS + 1,
-              "hourly": "temperature_2m,weather_code,precipitation_probability,is_day,wind_speed_10m,wind_gusts_10m,wind_direction_10m",
+              "hourly": "temperature_2m,weather_code,precipitation_probability,is_day,wind_speed_10m,wind_direction_10m",
               "daily": "weather_code,temperature_2m_max,temperature_2m_min"}
     if unit == "fahrenheit":
         params["temperature_unit"] = "fahrenheit"
@@ -140,7 +139,7 @@ def local_now(raw):
 def shape(raw, unit, now=None):
     """The forecast as the page draws it, at `now` (the town's time):
     {unit, now: {temp, icon, words}, days: [{name, icon, high, low}], rain: {label, hours: [[hour, chance]], now},
-    wind: {speed, gusts, unit, from, deg}, or None}.
+    wind: {speed, unit, deg}, or None}.
     None when the forecast doesn't cover now."""
     now = now or local_now(raw)
     hourly, daily = raw["hourly"], raw["daily"]
@@ -188,12 +187,12 @@ def shape_wind(raw, i):
     """The wind in hour `i`. `deg` is where it blows from, clockwise from north, as forecasts give it."""
     hourly = raw["hourly"]
     try:
-        speed, gusts, deg = (float(hourly[f"wind_{k}_10m"][i]) for k in ("speed", "gusts", "direction"))
+        speed, deg = (float(hourly[f"wind_{k}_10m"][i]) for k in ("speed", "direction"))
     except (KeyError, IndexError, TypeError, ValueError):
         return None  # no wind to hand never costs the rest of the weather
     unit = str((raw.get("hourly_units") or {}).get("wind_speed_10m") or "km/h")
-    return {"speed": round(speed), "gusts": round(gusts), "unit": "mph" if unit.startswith("mp") else "km/h",  # it says mp/h
-            "from": POINTS[round(deg / 45) % 8], "deg": round(deg) % 360}
+    return {"speed": round(speed), "unit": "mph" if unit.startswith("mp") else "km/h",  # it says mp/h
+            "deg": round(deg) % 360}
 
 
 def fetch_tides(place, get=None):
@@ -224,7 +223,7 @@ def turns(times, levels):
 
 def shape_tides(raw, now=None):
     """The next high and low, whichever comes first, as the page draws them:
-    {next: [["High", "2:14 pm"], ["Low", "8:40 pm"]], coming_in}. None away from the sea."""
+    {next: [["High", "2:14 pm"], ["Low", "8:40 pm"]]}. None away from the sea."""
     now = now or local_now(raw)
     times = [datetime.fromisoformat(t) for t in raw["hourly"]["time"]]
     ahead = [t for t in turns(times, raw["hourly"]["sea_level_height_msl"]) if t[0] > now]
@@ -234,8 +233,7 @@ def shape_tides(raw, now=None):
     second = next((t for t in ahead if t[1] != first[1]), None)
     if second is None:
         return None
-    return {"next": [[kind, f"{t.hour % 12 or 12}:{t.minute:02d} {'am' if t.hour < 12 else 'pm'}"] for t, kind in (first, second)],
-            "coming_in": first[1] == "High"}
+    return {"next": [[kind, f"{t.hour % 12 or 12}:{t.minute:02d} {'am' if t.hour < 12 else 'pm'}"] for t, kind in (first, second)]}
 
 
 class Forecast:

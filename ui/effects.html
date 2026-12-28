@@ -145,7 +145,6 @@
   #weather .labels { display: flex; justify-content: space-between; font-size: 12px; opacity: .75; margin-top: 4px; }
   #weather .tide { display: grid; grid-template-columns: 22px 1fr auto; gap: 4px; align-items: center; font-size: 18px; margin-bottom: 6px; text-align: left; }
   #weather .tide svg { width: 16px; height: 16px; }
-  #weather .sea { font-size: 15px; opacity: .8; }
   #weather .day.today { font-weight: 600; }
   #weather .in { display: flex; flex: none; gap: 14px; }
   #weather .part { box-sizing: border-box; padding: 14px; }
@@ -170,10 +169,9 @@
   #weather .strip .day { display: flex; flex-direction: column; align-items: center; width: 66px; font-size: 18px; }
   #weather .strip .day > span:first-child { font-size: 16px; }
   #weather .strip .day svg { width: 38px; height: 38px; margin: 6px 0; }
-  #weather .compass { width: 124px; height: 124px; display: block; margin: 0 auto 4px; font-family: "Segoe UI", sans-serif; }
+  #weather .compass { width: 124px; height: 124px; display: block; margin: 0 auto; font-family: "Segoe UI", sans-serif; }
   #weather .compass text { fill: #fff; text-anchor: middle; }
   #weather .strip .compass { width: 84px; height: 84px; margin: 0; }
-  #weather .strip .wind { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
   /* Fade behind the weather: from the screen's edge, one for everything in that place, under the border and the date */
   #edges div { position: fixed; pointer-events: none; opacity: 0; transition: opacity 600ms ease; }
   #edges div.on { opacity: 1; }
@@ -259,7 +257,7 @@
 // empty, pywebview announces itself, and the page asks Python for its settings
 // and for each photo, hides the bar and the cursor, and quits on any input.
 const PHOTOS = /*PHOTOS*/[];
-const live = { on: false, settings: null, count: 0 };
+const live = { on: false, settings: null, count: 0, since: 0 };  // since: photos since the page was loaded (freshDue)
 const FX_NAMES = { fade: 'fade', slide: 'slide-fx', drift: 'drift', prints: 'prints', wipe: 'wipe', split: 'split', clock: 'clock',
   zoom: 'zoom', cube: 'cube', flip: 'flip', doors: 'doors', blinds: 'blinds', checkerboard: 'checkerboard' };
 const SWITCH_EVERY = 1;  // a new effect on every photo, picked at random, never the same twice running (Ben, 27 Nov 2026)
@@ -316,17 +314,47 @@ function pickFx() {
   return from.length ? from[Math.floor(Math.random() * from.length)] : 'fade';
 }
 
+// A fresh page every half hour or so (Ben, 28 Dec 2026: "look into the climbing memory"). WebView2 keeps about
+// a third of a megabyte for every photo it has shown, and the face finder's hundred, until its page goes: a
+// gigabyte in a night. So the page loads itself again, in the hard cut at the end of
+// Prints when that's in the mix, or between two photos when it isn't or doesn't come up. Never while someone
+// has gone back to a photo. What the show was in the middle of is carried over the join, and only over it.
+const FRESH_EVERY = 200, PRINTS_WAIT = 60, CARRY = '256bit7 carry';
+function freshDue() {
+  if (live.since < FRESH_EVERY || backAt !== null || turning) return false;
+  const mixed = live.settings.effects.length > 1 && live.settings.effects.includes('prints');
+  return !mixed || (fx === 'prints' && sinceSwitch >= runLength()) || live.since >= FRESH_EVERY + PRINTS_WAIT;
+}
+function freshPage() {
+  const carry = { shown, fx, count: live.count, weatherOn: out.weatherOn, newsOn: out.newsOn, headline: Math.max(-1, out.headline - 1) };
+  for (;;) {  // a dressed photo is a whole picture, and there's room for about ten million letters: the oldest go first
+    try { sessionStorage.setItem(CARRY, JSON.stringify(carry)); break; }
+    catch (e) { if (!carry.shown.length) break; carry.shown = carry.shown.slice(1); }
+  }
+  note('a fresh page after ' + live.since + ' photos');
+  location.reload();
+}
+function carriedOver() {  // true on a fresh page, false when the show has just started
+  let carry = null;
+  try { carry = JSON.parse(sessionStorage.getItem(CARRY)); sessionStorage.removeItem(CARRY); } catch (e) { note('not carried over: ' + e); }
+  if (!carry) return false;
+  shown = carry.shown; fx = carry.fx; live.count = carry.count;
+  out.weatherOn = carry.weatherOn; out.newsOn = carry.newsOn; out.headline = carry.headline;  // the one cut short comes again
+  return true;
+}
+
 async function next(immediate) {
   clearTimeout(timer);
   let p;
   if (live.on) {
+    if (freshDue()) return freshPage();
     p = await fitting();
     if (p.empty) {
       caption.textContent = p.message; caption.classList.add('on');
       timer = setTimeout(next, 10000);
       return;
     }
-    live.count++;
+    live.count++; live.since++;
     if (live.count % 10 === 0) note('shown ' + live.count + ' photos, now ' + fx);
     // sinceSwitch counts the photos shown in the running effect, so the check comes before this one is counted
     if (sinceSwitch >= runLength() && live.settings.effects.length > 1) {
@@ -481,13 +509,11 @@ function weatherParts(w, s) {
       `<i class="${w.rain.now === null ? '' : h < w.rain.now ? 'past' : h === w.rain.now ? 'now' : ''}" style="height:${Math.max(3, c)}%"></i>`).join('')}</div>` +
       '<div class="labels"><span>7 am</span><span>12</span><span>5 pm</span><span>10</span></div>',
   };
-  if (w.wind) parts.wind = `<h3>Wind</h3><div class="wind">${compass(w.wind)}<div><div class="sea">${w.wind.speed ? 'From the ' + esc(w.wind.from) : 'Calm'}</div>` +
-    `<div class="sea">Gusts ${w.wind.gusts}</div></div></div>`;
+  if (w.wind) parts.wind = `<h3>Wind</h3>${compass(w.wind)}`;
   if (w.tides) {  // Ben, 28 Dec 2026: the next two; none away from the sea
     parts.tides = `<h3>Tides</h3>${w.tides.next.map(([kind, when]) => { const up = kind === 'High';
       return `<div class="tide"><svg viewBox="0 0 20 20" fill="${up ? '#7cc4ff' : '#fff'}"><path d="${up ? 'M10 3l7 12H3z' : 'M10 17L3 5h14z'}"/></svg>` +
-        `<span${up ? ' class="hi"' : ''}>${kind}</span><span>${esc(when)}</span></div>`; }).join('')}` +
-      `<div class="sea">${w.tides.coming_in ? 'Coming in' : 'Going out'} now</div>`;
+        `<span${up ? ' class="hi"' : ''}>${kind}</span><span>${esc(when)}</span></div>`; }).join('')}`;
   }
   return parts;
 }
@@ -634,8 +660,7 @@ async function fetchOutside() {
   if (!api) return;
   if (out.settings.weather && api.weather) { out.weather = await api.weather(); drawWeather(); }
   if (out.settings.news && api.news) {
-    const had = out.news; out.news = await api.news();
-    if (!had && out.news) out.headline = 0;
+    out.news = await api.news();
     showHeadline();
   }
 }
@@ -812,7 +837,7 @@ function toggleNews() { out.newsOn = !out.newsOn; placeNews(); }
 async function startLive() {
   live.on = true;
   live.settings = await pywebview.api.settings();
-  note('live: ' + JSON.stringify(live.settings) + ' at ' + window.innerWidth + 'x' + window.innerHeight);
+  if (!carriedOver()) note('live: ' + JSON.stringify(live.settings) + ' at ' + window.innerWidth + 'x' + window.innerHeight);
   useBackdrop = !!live.settings.backdrop; useCaption = !!live.settings.caption; useSource = !!live.settings.source;
   startOutside(live.settings);
   body.classList.add('live');

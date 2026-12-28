@@ -20,7 +20,7 @@ def forecast(start="2026-12-25", days=6, chance=None, codes=None, daily_codes=No
                    "temperature_2m": [temp] * n,
                    "weather_code": [(codes or {}).get(h, 3) for h in range(n)],
                    "precipitation_probability": [chance.get(h, 5) for h in range(n)],
-                   "wind_speed_10m": [32.6] * n, "wind_gusts_10m": [71.9] * n, "wind_direction_10m": [48] * n,
+                   "wind_speed_10m": [32.6] * n, "wind_direction_10m": [48] * n,
                    "is_day": [(is_day or (lambda h: 1 if 8 <= h % 24 < 16 else 0))(h) for h in range(n)]},
         "daily": {"time": [(first + timedelta(days=d)).strftime("%Y-%m-%d") for d in range(days)],
                   "weather_code": (daily_codes or [61, 2, 0, 3, 61, 3])[:days],
@@ -94,12 +94,12 @@ def test_fahrenheit_where_people_use_it_and_the_choice_goes_in_the_request():
 def test_the_wind_in_miles_where_the_signs_are_and_without_it_the_weather_still_shows():
     # Ben, 28 Dec 2026
     got = weather.shape(forecast(), "celsius", NOON)
-    assert got["wind"] == {"speed": 33, "gusts": 72, "unit": "km/h", "from": "north-east", "deg": 48}
+    assert got["wind"] == {"speed": 33, "unit": "km/h", "deg": 48}
     raw = forecast()
     raw["hourly_units"] = {"wind_speed_10m": "mp/h"}  # as Open-Meteo spells it
     raw["hourly"]["wind_direction_10m"][12] = 359
-    assert [weather.shape(raw, "celsius", NOON)["wind"][k] for k in ("unit", "from")] == ["mph", "north"]
-    for spoil in (lambda h: h.pop("wind_speed_10m"), lambda h: h["wind_gusts_10m"].__setitem__(12, None)):
+    assert [weather.shape(raw, "celsius", NOON)["wind"][k] for k in ("unit", "deg")] == ["mph", 359]
+    for spoil in (lambda h: h.pop("wind_speed_10m"), lambda h: h["wind_direction_10m"].__setitem__(12, None)):
         raw = forecast()
         spoil(raw["hourly"])
         got = weather.shape(raw, "celsius", NOON)
@@ -108,7 +108,7 @@ def test_the_wind_in_miles_where_the_signs_are_and_without_it_the_weather_still_
     for code in ("GB", "US", "NZ", ""):
         weather.fetch({"lat": 1, "lon": 2, "country_code": code}, "celsius", lambda url, params: asked.append(params) or "{}")
     assert [a.get("wind_speed_unit") for a in asked] == ["mph", "mph", None, None], "whatever the temperature is in"
-    assert all("wind_gusts_10m" in a["hourly"] for a in asked)
+    assert not any("gusts" in a["hourly"] for a in asked), "not shown (Ben, 28 Dec 2026), so not asked for"
 
 
 def test_finding_the_town_keeps_only_a_rough_position():
@@ -141,10 +141,10 @@ def minutes(text):
 def test_the_next_high_and_low_come_from_the_hourly_levels():
     # high water at 2:15 and every 12.4 hours: 14:39 next, then low at 20:51
     got = weather.shape_tides(sea(), NOON)
-    assert [k for k, _ in got["next"]] == ["High", "Low"] and got["coming_in"] is True
+    assert [k for k, _ in got["next"]] == ["High", "Low"]
     assert abs(minutes(got["next"][0][1]) - (14 * 60 + 39)) <= 5 and abs(minutes(got["next"][1][1]) - (20 * 60 + 51)) <= 5
     later = weather.shape_tides(sea(), NOON.replace(hour=16))
-    assert [k for k, _ in later["next"]] == ["Low", "High"] and later["coming_in"] is False, "worked out afresh as time passes"
+    assert [k for k, _ in later["next"]] == ["Low", "High"], "worked out afresh as time passes"
 
 
 def test_no_tides_inland_and_a_ripple_is_not_a_tide():
@@ -167,7 +167,7 @@ def test_the_sea_is_asked_only_for_tides_and_failing_leaves_the_weather(tmp_path
     off = weather.Forecast(tmp_path / "a" / "weather.json", place, "celsius", get=get, background=False)
     assert off.now(NOON)["tides"] is None and asked == [weather.FORECAST_URL]
     on = weather.Forecast(tmp_path / "b" / "weather.json", place, "celsius", get=get, background=False, tides=True)
-    assert on.now(NOON)["tides"]["coming_in"] is True
+    assert on.now(NOON)["tides"]["next"][0][0] == "High"
     down = weather.Forecast(tmp_path / "c" / "weather.json", place, "celsius", get=get, background=False, tides=True)
     got = down.now(NOON)
     assert got["now"]["temp"] == 8 and got["tides"] is None

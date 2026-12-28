@@ -225,7 +225,7 @@ addEventListener('load', () => dispatchEvent(new Event('pywebviewready')));
 </script>"""
 
 
-TIDES = {"next": [["High", "2:14 pm"], ["Low", "8:40 pm"]], "coming_in": True}
+TIDES = {"next": [["High", "2:14 pm"], ["Low", "8:40 pm"]]}
 
 
 def everywhere(at):
@@ -338,7 +338,7 @@ def test_each_part_goes_in_its_own_place_with_its_own_background(tmp_path):
         assert p.eval("weatherBox.querySelectorAll('.part.panel').length") == 2
         assert p.eval("getComputedStyle(weatherBox.querySelector('[data-part=rain]')).backgroundColor") == "rgba(0, 0, 0, 0)"
         tide = p.eval("weatherBox.querySelector('[data-part=tides]').innerText").split()
-        assert tide == ["TIDES", "High", "2:14", "pm", "Low", "8:40", "pm", "Coming", "in", "now"]
+        assert tide == ["TIDES", "High", "2:14", "pm", "Low", "8:40", "pm"], "and no line saying which way it's going (Ben, 28 Dec 2026)"
         p.eval(KEY % "w")
         assert p.eval(SHOWN) == [] and p.eval("document.querySelectorAll('#edges .on').length") == 0, "W takes the fades too"
         p.eval(KEY % "w")
@@ -414,14 +414,13 @@ def test_the_compass_points_the_way_the_wind_blows(tmp_path):
     try:
         p.wait_for(ON % "weather", 5)
         words = "weatherBox.querySelector('[data-part=wind]').textContent"
-        for part in ("WIND", "33", "km/h", "From the north-east", "Gusts 72"):
-            assert part.lower() in p.eval(words).lower()
+        assert p.eval(words) == "WindNESW33km/h", "no words under it: the arrow says where from (Ben, 28 Dec 2026)"
         tip = "(() => { const c = weatherBox.querySelector('.compass').getBoundingClientRect(), n = weatherBox.querySelector('.needle path').getBoundingClientRect(); return [n.left + n.width / 2 - c.left - c.width / 2, n.top + n.height / 2 - c.top - c.height / 2]; })()"
         x, y = p.eval(tip)
         assert x < -15 and y > 15, "from the north-east, so the arrow's head is at the south-west"
         assert "five days" not in p.eval("weatherBox.textContent").lower()
-        p.eval("Object.assign(out.weather.wind, { speed: 0, gusts: 4 }); drawWeather(); true")
-        assert "Calm" in p.eval(words) and p.eval("weatherBox.querySelectorAll('.needle').length") == 0
+        p.eval("Object.assign(out.weather.wind, { speed: 0 }); drawWeather(); true")
+        assert p.eval(words) == "WindNESW0km/h" and p.eval("weatherBox.querySelectorAll('.needle').length") == 0
         p.eval("out.weather.wind = null; drawWeather(); true")
         assert p.eval(PARTS_AT % "right") == ["now", "days", "rain"]
     finally:

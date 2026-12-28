@@ -355,6 +355,69 @@ def test_the_page_keeps_twenty_photos_to_step_back_through():
     assert got == [20, "p6", "p25"]
 
 
+def fresh_show(tmp_path, effects):
+    """The show page with a stand-in for Python that goes on counting photos when the page loads again."""
+    import edge
+    if not edge.available():
+        pytest.skip("needs Microsoft Edge")
+    from pathlib import Path
+    from PIL import Image
+    ui = Path(__file__).resolve().parent.parent / "ui"
+    Image.new("RGB", (200, 100), (40, 90, 160)).save(tmp_path / "wide.jpg")
+    fake = (ARROWS_API.replace("__PHOTO__", (tmp_path / "wide.jpg").as_uri()).replace("effects: ['fade']", f"news: true, weather: true, effects: {effects}")
+            .replace("calls.next++;", "calls.next++; sessionStorage.n = Number(sessionStorage.n || 0) + 1;").replace("'p' + calls.next", "'p' + sessionStorage.n")
+            .replace("  log: async () => null,", "  log: async m => { calls.said = (calls.said || []).concat(m); }, weather: async () => null,\n"
+                     "  news: async () => ({ source: 'BBC News', headlines: ['One', 'Two', 'Three'] }),"))
+    page = (ui / "effects.html").read_text(encoding="utf-8")
+    (tmp_path / "show.html").write_text(page.replace("<head>", f'<head><base href="{ui.as_uri()}/">' + fake, 1), encoding="utf-8")
+    p = edge.Page((tmp_path / "show.html").as_uri())
+    p.wait_for("typeof last !== 'undefined' && last && last.id === 'p1' && !!newsBox.querySelector('.item')")
+    return p
+
+
+FRESH = "typeof live !== 'undefined' && !window.old && live.since === 1 && !!newsBox.querySelector('.item')"
+RIGHT = "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight'})); true"
+
+
+def test_the_page_loads_itself_again_after_two_hundred_photos_and_carries_the_show_over(tmp_path):
+    # Ben, 28 Dec 2026: "look into the climbing memory". WebView2 keeps some of every photo until the page goes
+    with fresh_show(tmp_path, "['fade']") as p:
+        assert p.eval("newsBox.querySelector('.item').textContent") == "One", "the top story first"
+        p.eval(RIGHT)
+        p.wait_for("last.id === 'p2'", 5)
+        p.eval("window.old = true; toggleWeather(); out.headline = 1; live.since = 198; live.count = 398; true")
+        p.eval(RIGHT)
+        p.wait_for("last.id === 'p3'", 5)
+        p.eval(RIGHT)
+        p.wait_for("last.id === 'p4'", 5)
+        assert p.eval("[!!window.old, live.since]") == [True, 200], "not before its time"
+        p.eval(RIGHT)
+        p.wait_for(FRESH, 10)
+        assert p.eval("[last.id, shown.map(s => s.id), live.count]") == ["p5", ["p1", "p2", "p3", "p4", "p5"], 401]
+        assert p.eval("[out.weatherOn, out.newsOn]") == [False, True], "W still counts"
+        assert p.eval("newsBox.querySelector('.item').textContent") == "Two", "the headline cut short comes again"
+        assert p.eval("sessionStorage.getItem(CARRY)") is None, "only over the join"
+        assert not p.eval("(calls.said || []).some(m => m.startsWith('live:'))"), "the settings go in the log once a show"
+        p.eval(RIGHT.replace("Right", "Left"))
+        assert p.eval("[last.id, calls.quit]") == ["p4", 0], "Left still goes back over the join"
+
+
+def test_a_fresh_page_waits_for_prints_to_end_and_for_a_photo_gone_back_to(tmp_path):
+    with fresh_show(tmp_path, "['fade', 'prints']") as p:
+        due = "(() => { window.keep = [fx, sinceSwitch, live.since, backAt]; [fx, sinceSwitch, live.since, backAt] = %s; const d = freshDue(); [fx, sinceSwitch, live.since, backAt] = keep; return d; })()"
+        for state, wanted in (("['prints', 5, 199, null]", False), ("['prints', 5, 200, null]", True), ("['prints', 4, 200, null]", False),
+                              ("['fade', 1, 200, null]", False), ("['fade', 1, 260, null]", True), ("['prints', 5, 300, 2]", False)):
+            assert p.eval(due % state) is wanted, state
+
+
+def test_dressed_photos_too_big_to_carry_lose_the_oldest_and_the_show_goes_on(tmp_path):
+    with fresh_show(tmp_path, "['fade']") as p:
+        p.eval("window.old = true; shown = []; for (let i = 1; i <= 20; i++) remember({ id: 'q' + i, src: 'data:,' + 'x'.repeat(900000) }); freshPage(); true")
+        p.wait_for(FRESH, 15)
+        ids = p.eval("shown.map(s => s.id)")
+        assert ids[-2:] == ["q20", "p2"] and 3 <= len(ids) < 20, ids
+
+
 class FakeScreen:
     """user32's display modes: `saved` is the mode Windows has saved, `modes` what the screen offers."""
 

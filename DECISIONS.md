@@ -80,9 +80,17 @@ Prints in a mix: it needs about thirty photos to fill its table and only spreads
 
 ## 28 Dec 2026: the wind, and the date back on the left (Ben)
 
-- **The wind is a compass,** Ben's pick of three mock-ups over one line under the temperature and an hour-by-hour chart. The arrow points the way the wind is blowing, the speed is in the middle, and the words say where it's from and the gusts. A part of its own, off by default like Tides. Miles an hour in the UK and the US, whatever the temperature is in, and kilometres an hour elsewhere, so no setting for it. It comes with the forecast, so it's one request as before.
+- **The wind is a compass,** Ben's pick of three mock-ups over one line under the temperature and an hour-by-hour chart. The arrow points the way the wind is blowing, the speed is in the middle, and nothing under it: for an evening words said where it's from and the gusts, and the tides said "Going out now", and Ben took all three lines out (the arrow, and which of high and low comes first, say it already; the gusts are no longer asked for). A part of its own, off by default like Tides. Miles an hour in the UK and the US, whatever the temperature is in, and kilometres an hour elsewhere, so no setting for it. It comes with the forecast, so it's one request as before.
 - **The date is back in the bottom left corner** (Ben: "let's put it left, where it was before everything got grouped"), level with the headlines. For an afternoon it could go on the right too, under the weather's column, where it read as part of the forecast ("date of photo needs to be separate, it's not particularly of weather"). Centred on the photo's foot, as on a print, was built and never shipped. The left or right setting went with it: one place, so nothing to choose.
 - **No "Five days" heading** (Ben: "it's apparent it's five days"). Settings still calls the part that.
+
+## 28 Dec 2026: a fresh page every two hundred photos (Ben)
+
+- **The show's memory climbed all evening** (Ben: "look into the climbing memory"), about a third of a megabyte a photo, a gigabyte in a night. It's WebView2's: a bare page that only loads photos does it too, however they're loaded and let go, and clearing up doesn't get it back. The same page in Edge itself stays level. The face finder's hundred megabytes also stay once it has been needed.
+- **So the page loads itself again after two hundred photos,** which gives all of it back: about fifty megabytes, from over a hundred. Drawing every photo on a canvas instead didn't leak in the small test, but would have meant redoing all thirteen effects.
+- **In the cut at the end of Prints,** which is sudden anyway, or between two photos when Prints isn't ticked or hasn't come round sixty photos later. It waits while someone has gone back to a photo.
+- **What carries over:** the last twenty photos for Left, W and N, the effect just shown, and the headline cut short, which comes again. It's kept in the page's own session storage for the length of the load. Dressed photos are whole pictures, so if there are too many to fit, the oldest go.
+- **The top story now comes first.** The headlines started from the second; the first only came round at the end.
 
 ## 28 Dec 2026: small, medium and large, and the date on the right (Ben)
 
