@@ -87,8 +87,9 @@ def test_the_border_is_drawn_under_the_weather_and_the_date_and_headline_step_in
         # under the weather, the date and the news: they come after it on the page
         order = p.eval("[...document.body.children].map(e => e.id).filter(i => ['frame', 'caption', 'weather', 'news'].includes(i))")
         assert order == ["frame", "caption", "weather", "news"]
-        assert p.eval("getComputedStyle(document.getElementById('caption')).bottom") == "64px"
         assert p.eval("newsBox.style.bottom") == "64px"
+        p.eval("toggleNews(); true")
+        assert p.eval("getComputedStyle(document.getElementById('caption')).bottom") == "64px"
     finally:
         p.close()
 

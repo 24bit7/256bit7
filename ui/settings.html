@@ -200,10 +200,7 @@
     <div class="card" style="margin-top:10px">
       <div class="row"><span class="lbl">Hold each photo for</span><input class="num" id="hold" value="8" inputmode="numeric"> seconds</div>
       <div class="row pick" data-switch="backdrop"><span class="tick on">✓</span><span class="lbl">Blurred backdrop<small>Fills the screen behind a portrait or an odd shape.</small></span></div>
-      <div class="row pick" data-switch="caption"><span class="tick on">✓</span><span class="lbl">Date in the corner<small>When the photo was taken, as "25 December 2023".</small></span></div>
-      <div id="captionSub" class="sub on">
-        <div class="row"><span class="lbl">Where</span><span class="seg" id="captionAt"><button data-at="left" class="on">Left</button><button data-at="right">Right</button></span></div>
-      </div>
+      <div class="row pick" data-switch="caption"><span class="tick on">✓</span><span class="lbl">Date on the photo<small>When it was taken, as "25 December 2023", at the foot of the photo, as on a print.</small></span></div>
       <div class="row pick" data-switch="weather"><span class="tick on">✓</span><span class="lbl">Weather<small>Each part goes where you put it. W hides or shows it while the show is on.</small></span></div>
       <div id="weatherSub" class="sub on">
         <div class="row"><span class="lbl">Town<small id="townFound">Only its rough position goes to Open-Meteo, once an hour while the show is on.</small></span><input id="town" class="town" maxlength="80" placeholder="Type your town"></div>
@@ -407,7 +404,7 @@ function clockText(t) {  // as rules.clock: '0:30', '00:30' or '0030' as '00:30'
 
 function flatValues() {
   return { effects: effects(), hold: Number($('#hold').value) || 8,
-           backdrop: isOn($('[data-switch=backdrop]')), caption: isOn($('[data-switch=caption]')), caption_at: segValue('#captionAt', 'at'),
+           backdrop: isOn($('[data-switch=backdrop]')), caption: isOn($('[data-switch=caption]')),
            show: getShow(), source: isOn($('[data-switch=source]')), sources: sourcesValue(),
            on_this_day: isOn($('[data-switch=on_this_day]')), otd_every: Number($('#otdEvery').value) || 7,
            otd_linger: Number($('#otdLinger').value) || 15, birthdays: birthdaysValue(), rules: rulesValue(), text_size: textSize,
@@ -438,7 +435,6 @@ function fill(settings) {
   setSeg('#weatherSize', 'size', settings.weather_size || 'large');
   setWeatherParts(settings);
   setSeg('#newsAt', 'at', settings.news_at || 'bottom');
-  setSeg('#captionAt', 'at', settings.caption_at || 'left');
   setSeg('#newsSize', 'size', settings.news_size || 'large');
   setNewsFrom(settings.news_from);
   setSeg('#newsShade', 'shade', settings.news_shade || 'fade');
@@ -472,7 +468,6 @@ function fillTown(settings) {
   showTown();
 }
 function showOutside() {
-  $('#captionSub').classList.toggle('on', isOn($('[data-switch=caption]')));
   $('#weatherSub').classList.toggle('on', isOn($('[data-switch=weather]')));
   $('#newsSub').classList.toggle('on', isOn($('[data-switch=news]')));
 }
@@ -490,11 +485,12 @@ $('#town').addEventListener('change', () => { town.looking = lookUpTown().finall
 $('#town').addEventListener('keydown', e => { if (e.key === 'Enter') $('#town').blur(); });
 document.querySelectorAll('#units button').forEach(b => b.onclick = () => { town.units = b.dataset.units; showUnits(); });
 for (const [box, key] of [['#weatherDays', 'days'], ['#weatherOver', 'over'], ['#newsAt', 'at'], ['#newsShade', 'shade'],
-                          ['#captionAt', 'at'], ['#weatherSize', 'size'], ['#newsSize', 'size']])
+                          ['#weatherSize', 'size'], ['#newsSize', 'size']])
   document.querySelectorAll(box + ' button').forEach(b => b.onclick = () => { setSeg(box, key, b.dataset[key]); drawTv(); });
 
 // Each part of the weather: where it goes and what's behind it (Ben, 28 Dec 2026), as settings.WEATHER_PARTS.
 const WEATHER_PARTS = [['now', 'Now', '', 'Now'], ['days', 'Five days', '', 'Days'], ['rain', 'Chance of rain', 'Today, hour by hour.', 'Rain'],
+                       ['wind', 'Wind', 'How strong, and where it blows from.', 'Wind'],
                        ['tides', 'Tides', 'The next high and low. Near the sea only.', 'Tides']];
 const PART_AT = [['off', 'Off'], ['left', 'Left'], ['right', 'Right'], ['top', 'Top'], ['bottom', 'Bottom']];
 const PART_BACK = [['fade', 'Fade'], ['panel', 'Panel'], ['none', 'None']];
@@ -511,7 +507,7 @@ function weatherPartsValue() {
 }
 function setWeatherParts(settings) {
   for (const [k] of WEATHER_PARTS) {
-    $('#' + k + 'At').value = settings[k + '_at'] || (k === 'tides' ? 'off' : 'right');
+    $('#' + k + 'At').value = settings[k + '_at'] || (k === 'tides' || k === 'wind' ? 'off' : 'right');
     $('#' + k + 'Back').value = settings[k + '_back'] || 'fade';
   }
   drawTv();

@@ -1,4 +1,5 @@
-r"""The weather beside the photos (Ben, 25 Dec 2026): now, five days, and today's chance of rain.
+r"""The weather beside the photos (Ben, 25 Dec 2026): now, five days, today's chance of rain,
+and the wind (28 Dec 2026), in miles an hour where the road signs are in miles.
 
 From Open-Meteo, which is free and needs no key or sign-up. Settings looks the town up once
 (`find_place`), and from then on only its rough position, to about a kilometre, goes out, once an
@@ -31,6 +32,9 @@ FIRST_HOUR, LAST_HOUR = 7, 22  # the chance of rain chart runs from 7 am to 10 p
 RAIN_FROM = 50  # "Rain from 1 pm" once an hour ahead has this chance or more
 # where Fahrenheit is what people use: the US and its territories, and a few others
 FAHRENHEIT = {"US", "PR", "GU", "VI", "AS", "MP", "UM", "BS", "BZ", "KY", "PW", "LR", "MH", "FM"}
+# where the wind is in miles an hour: the UK and its islands, the US and its territories
+MILES = {"GB", "IM", "JE", "GG", "US", "PR", "GU", "VI", "AS", "MP", "UM"}
+POINTS = ("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")
 DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 # WMO weather codes, as Open-Meteo gives them: (words by day, words by night, icon by day, icon by night)
@@ -59,6 +63,10 @@ SNOWY = {71, 73, 75, 77, 85, 86}
 
 def units_for(country_code):
     return "fahrenheit" if str(country_code or "").upper() in FAHRENHEIT else "celsius"
+
+
+def wind_unit(place):
+    return "mph" if str(place.get("country_code") or "").upper() in MILES else "km/h"
 
 
 def place_line(place):
@@ -93,10 +101,12 @@ def find_place(text, get=None):
 def fetch(place, unit, get=None):
     get = get or kept.http_get
     params = {"latitude": place["lat"], "longitude": place["lon"], "timezone": "auto", "forecast_days": DAYS + 1,
-              "hourly": "temperature_2m,weather_code,precipitation_probability,is_day",
+              "hourly": "temperature_2m,weather_code,precipitation_probability,is_day,wind_speed_10m,wind_gusts_10m,wind_direction_10m",
               "daily": "weather_code,temperature_2m_max,temperature_2m_min"}
     if unit == "fahrenheit":
         params["temperature_unit"] = "fahrenheit"
+    if wind_unit(place) == "mph":
+        params["wind_speed_unit"] = "mph"
     return json.loads(get(FORECAST_URL, params))
 
 
@@ -129,7 +139,8 @@ def local_now(raw):
 
 def shape(raw, unit, now=None):
     """The forecast as the page draws it, at `now` (the town's time):
-    {unit, now: {temp, icon, words}, days: [{name, icon, high, low}], rain: {label, hours: [[hour, chance]], now}}.
+    {unit, now: {temp, icon, words}, days: [{name, icon, high, low}], rain: {label, hours: [[hour, chance]], now},
+    wind: {speed, gusts, unit, from, deg}, or None}.
     None when the forecast doesn't cover now."""
     now = now or local_now(raw)
     hourly, daily = raw["hourly"], raw["daily"]
@@ -170,7 +181,19 @@ def shape(raw, unit, now=None):
     hours = [[h, chance_at(base + timedelta(hours=h))] for h in range(FIRST_HOUR, LAST_HOUR + 1)]
     return {"unit": unit, "now": {"temp": _deg(hourly["temperature_2m"][i]),
                                   "icon": CODES[code][3 if night else 2], "words": words},
-            "days": days, "rain": {"label": label, "hours": hours, "now": mark}}
+            "days": days, "rain": {"label": label, "hours": hours, "now": mark}, "wind": shape_wind(raw, i)}
+
+
+def shape_wind(raw, i):
+    """The wind in hour `i`. `deg` is where it blows from, clockwise from north, as forecasts give it."""
+    hourly = raw["hourly"]
+    try:
+        speed, gusts, deg = (float(hourly[f"wind_{k}_10m"][i]) for k in ("speed", "gusts", "direction"))
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None  # no wind to hand never costs the rest of the weather
+    unit = str((raw.get("hourly_units") or {}).get("wind_speed_10m") or "km/h")
+    return {"speed": round(speed), "gusts": round(gusts), "unit": "mph" if unit.startswith("mp") else "km/h",  # it says mp/h
+            "from": POINTS[round(deg / 45) % 8], "deg": round(deg) % 360}
 
 
 def fetch_tides(place, get=None):
@@ -225,7 +248,7 @@ class Forecast:
         self.sea = Kept(path.with_name("tides.json"), lambda: fetch_tides(place, get), [place["lat"], place["lon"]],
                         TIDES_EVERY, TIDES_STALE, log=log, clock=clock, background=background) if tides else None
         self.log = log or (lambda msg: None)
-        self.kept = Kept(path, lambda: fetch(place, unit, get), [place["lat"], place["lon"], unit],
+        self.kept = Kept(path, lambda: fetch(place, unit, get), [place["lat"], place["lon"], unit, wind_unit(place)],
                          EVERY, STALE, log=log, clock=clock, background=background)
 
     def now(self, at=None):

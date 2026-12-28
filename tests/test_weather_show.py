@@ -25,11 +25,12 @@ def test_weather_and_news_are_on_by_default_highs_only_on_the_right_and_news_at_
     s = clean_flat({})
     assert s["weather"] and s["news"] and s["weather_over"] is False
     assert (s["weather_days"], s["news_at"]) == ("highs", "bottom")
-    assert [s[f"{k}_at"] for k in settings_mod.WEATHER_PARTS] == ["right", "right", "right", "off"], "tides off (Ben, 28 Dec 2026)"
+    assert [s[f"{k}_at"] for k in settings_mod.WEATHER_PARTS] == ["right", "right", "right", "off", "off"], "wind and tides off (Ben, 28 Dec 2026)"
     assert {s[f"{k}_back"] for k in settings_mod.WEATHER_PARTS} == {"fade"}
-    assert (s["weather_size"], s["news_size"], s["caption_at"]) == ("large", "large", "left"), "as it was before there was a choice"
-    s = clean_flat({"weather_size": "huge", "news_size": "small", "caption_at": "middle"})
-    assert (s["weather_size"], s["news_size"], s["caption_at"]) == ("large", "small", "left")
+    assert (s["weather_size"], s["news_size"]) == ("large", "large"), "as it was before there was a choice"
+    s = clean_flat({"weather_size": "huge", "news_size": "small", "caption_at": "right"})
+    assert (s["weather_size"], s["news_size"]) == ("large", "small")
+    assert "caption_at" not in s, "the date is on the photo now: its left or right, for a few hours, is dropped"
     assert (s["town"], s["place"], s["units"]) == ("", None, "")
 
 
@@ -56,10 +57,10 @@ def test_the_town_and_units_are_shared_and_the_rest_is_per_profile():
 def test_the_one_place_and_the_rain_tick_from_before_carry_over():
     # Ben, 28 Dec 2026: each part of the weather has its own place; a file from before keeps its look
     at = lambda raw: [clean_flat(raw)[f"{k}_at"] for k in settings_mod.WEATHER_PARTS]
-    assert at({"weather_at": "left", "rain_chart": True}) == ["left", "left", "left", "off"]
-    assert at({"weather_at": "bottom", "rain_chart": False}) == ["bottom", "bottom", "off", "off"]
-    assert at({"rain_chart": False}) == ["right", "right", "off", "off"]
-    assert at({"weather_at": "left", "now_at": "top", "rain_at": "right", "rain_chart": False}) == ["top", "left", "right", "off"], "its own place wins"
+    assert at({"weather_at": "left", "rain_chart": True}) == ["left", "left", "left", "off", "off"]
+    assert at({"weather_at": "bottom", "rain_chart": False}) == ["bottom", "bottom", "off", "off", "off"]
+    assert at({"rain_chart": False}) == ["right", "right", "off", "off", "off"]
+    assert at({"weather_at": "left", "now_at": "top", "rain_at": "right", "rain_chart": False}) == ["top", "left", "right", "off", "off"], "its own place wins"
     assert not {"weather_at", "rain_chart"} & set(clean_flat({"weather_at": "left", "rain_chart": False}))
     assert clean_flat({"news_at": "centre"})["news_at"] == "centre"
 
@@ -168,7 +169,7 @@ def test_the_settings_page_saves_the_weather_and_news_and_finds_the_town(setting
     p.eval(f"fill({json.dumps(settings_mod.flat(settings_mod.DEFAULTS))}); fillTown({{}}); true")
     v = p.eval("flatValues()")
     assert (v["weather"], v["weather_days"], v["weather_over"], v["news"], v["news_at"]) == (True, "highs", False, True, "bottom")
-    assert [v[f"{k}_at"] for k in settings_mod.WEATHER_PARTS] == ["right", "right", "right", "off"]
+    assert [v[f"{k}_at"] for k in settings_mod.WEATHER_PARTS] == ["right", "right", "right", "off", "off"]
     assert (v["town"], v["place"], v["units"]) == ("", None, "")
     assert p.eval("segValue('#units', 'units')") == "celsius", "no town yet: Celsius shown"
     # typing a town: looked up, found, and an American town shows Fahrenheit without fixing it
@@ -183,18 +184,18 @@ def test_the_settings_page_saves_the_weather_and_news_and_finds_the_town(setting
     assert p.eval("flatValues().units") == "celsius", "clicked: kept"
     # the other choices
     p.eval("""window.pick = (id, v) => { const x = document.getElementById(id); x.value = v; x.dispatchEvent(new Event('change')); };
-              pick('daysAt', 'top'); pick('daysBack', 'panel'); pick('rainAt', 'off'); pick('tidesAt', 'left'); document.querySelector('#weatherOver [data-over=show]').click();
-              for (const b of ['#weatherSize [data-size=small]', '#newsSize [data-size=medium]', '#captionAt [data-at=right]']) document.querySelector(b).click();
+              pick('daysAt', 'top'); pick('daysBack', 'panel'); pick('rainAt', 'off'); pick('windAt', 'right'); pick('tidesAt', 'left'); document.querySelector('#weatherOver [data-over=show]').click();
+              for (const b of ['#weatherSize [data-size=small]', '#newsSize [data-size=medium]']) document.querySelector(b).click();
               document.querySelector('#weatherDays [data-days=highs_lows]').click();
               document.querySelector('#newsAt [data-at=centre]').click(); true""")
     v = p.eval("flatValues()")
     assert (v["weather_days"], v["news_at"], v["weather_over"]) == ("highs_lows", "centre", True)
-    assert (v["weather_size"], v["news_size"], v["caption_at"]) == ("small", "medium", "right")
-    assert [v[f"{k}_at"] for k in settings_mod.WEATHER_PARTS] == ["right", "top", "off", "left"]
-    assert [v[f"{k}_back"] for k in settings_mod.WEATHER_PARTS] == ["fade", "panel", "fade", "fade"]
+    assert (v["weather_size"], v["news_size"]) == ("small", "medium")
+    assert [v[f"{k}_at"] for k in settings_mod.WEATHER_PARTS] == ["right", "top", "off", "right", "left"]
+    assert [v[f"{k}_back"] for k in settings_mod.WEATHER_PARTS] == ["fade", "panel", "fade", "fade", "fade"]
     assert clean_flat(v) == {**clean_flat({}), **v}, "every choice on the page is one settings.py keeps"
     tv = "['left', 'right', 'top', 'bottom'].map(at => [...document.querySelectorAll('#weatherTv .' + at + ' b')].map(b => b.textContent).join())"
-    assert p.eval(tv) == ["Tides", "Now", "Days", ""], "the small TV shows it"
+    assert p.eval(tv) == ["Tides", "Now,Wind", "Days", ""], "the small TV shows it"
     assert p.eval("[document.getElementById('rainBack').disabled, document.getElementById('nowBack').disabled]") == [True, False]
     # not found: said so, nothing kept
     p.eval("reply.find_town = {place: null, error: 'Not found. Try the nearest big town.'}; t.value = 'Qqq'; t.dispatchEvent(new Event('change')); true")
@@ -268,7 +269,7 @@ def test_the_column_sits_beside_a_photo_with_room_and_w_and_n_dont_end_the_show(
         assert p.eval("getComputedStyle(weatherBox.querySelector('.hi')).color") == "rgb(124, 196, 255)", "highs in the chart's blue"
         assert p.eval("[weatherBox.querySelectorAll('.bars i').length, weatherBox.querySelectorAll('.bars i.past').length, "
                       "weatherBox.querySelector('.bars i.now') && weatherBox.querySelector('.bars i.now').style.height]") == [16, 5, "5%"]
-        assert p.eval(PARTS_AT % "right") == ["now", "days", "rain"], "tides are off until asked for"
+        assert p.eval(PARTS_AT % "right") == ["now", "days", "rain"], "wind and tides are off until asked for"
         assert p.eval(RECT % "places.right")[0] >= 1680, "inside the right border"
         assert p.eval(ON % "news") and "BBC News" in p.eval("newsBox.textContent")
         p.eval(KEY % "w")
@@ -350,24 +351,23 @@ def test_each_part_goes_in_its_own_place_with_its_own_background(tmp_path):
 
 
 @pytest.mark.parametrize("band", (False, True))
-def test_nothing_runs_off_the_screen_or_over_the_date_at_the_tvs_size(tmp_path, band):
-    # the TV's page is 1280 by 720: four parts in a column or a strip only just go in
+def test_nothing_runs_off_the_screen_or_over_the_news_at_the_tvs_size(tmp_path, band):
+    # the TV's page is 1280 by 720: five parts in a column or a strip only just go in
     item = {"taken": "2022-09-25T12:00:00Z", **({"border": "christmas"} if band else {})}
-    p = show_page(tmp_path, (300, 400), item=item, **everywhere("left"), tides_at="left", weather_days="highs_lows", caption=True, borders=band)
+    p = show_page(tmp_path, (300, 400), item=item, **everywhere("left"), wind_at="left", tides_at="left", weather_days="highs_lows", caption=True, borders=band)
     inner = RECT % "places.%s.querySelector('.in')"
     try:
         p._call("Emulation.setDeviceMetricsOverride", width=1280, height=720, deviceScaleFactor=1, mobile=False)
         edge_ = 31 if band else 0
         p.eval("if (border.kind) { const k = border.kind; setBorder(''); setBorder(k); } fitOutside(300, 400); true")
         left, top, right, bottom = p.eval(inner % "left")
-        date = p.eval(RECT % "caption")
-        assert top >= edge_ and bottom <= date[1], "the column stops above the date"
+        assert top >= edge_ and bottom <= 720 - edge_
         for at in ("top", "bottom"):
             p.eval(f"for (const k of PARTS) out.settings[k + '_at'] = '{at}'; drawWeather(); true")
             left, top, right, bottom = p.eval(inner % at)
             assert left >= 20 and right <= 1260 and top >= edge_ and bottom <= 720 - edge_, at
         date, news_ = p.eval(RECT % "caption"), p.eval(RECT % "newsBox")
-        assert date[3] <= top and news_[3] <= top, "the date and the headline step above a wide strip"
+        assert date[3] <= news_[1] and news_[3] <= top, "the headline steps above a strip, and the date above that"
         # a strip wide enough to reach a column pushes it down
         p.eval("for (const k of PARTS) out.settings[k + '_at'] = 'top'; out.settings.tides_at = 'right'; drawWeather(); true")
         assert p.eval(inner % "right")[1] >= p.eval(inner % "top")[3]
@@ -381,22 +381,22 @@ def at_the_tvs_size(p):
 
 
 @pytest.mark.parametrize("band", (False, True))
-def test_small_fits_everything_on_the_right_of_a_landscape_photo_with_the_date_under_it(tmp_path, band):
-    # Ben, 28 Dec 2026: "a version of this where I can have everything on the right hand side (excluding the news)"
+def test_small_fits_everything_on_the_right_of_a_landscape_photo_and_the_date_on_it(tmp_path, band):
+    # Ben, 28 Dec 2026: "a version of this where I can have everything on the right hand side (excluding the news)",
+    # then "date of photo needs to be separate, it's not particularly of weather"
     item = {"taken": "2022-09-28T12:00:00Z", **({"border": "christmas"} if band else {})}
-    p = show_page(tmp_path, (400, 300), item=item, **everywhere("right"), tides_at="right", weather_size="small",
-                  caption=True, caption_at="right", borders=band)
+    p = show_page(tmp_path, (400, 300), item=item, **everywhere("right"), wind_at="right", tides_at="right", weather_size="small",
+                  caption=True, borders=band)
     try:
         at_the_tvs_size(p)  # 1280 by 720: a four by three photo ends at 1120
-        assert p.eval(SHOWN) == ["right"] and p.eval(PARTS_AT % "right") == ["now", "days", "rain", "tides"]
+        assert p.eval(SHOWN) == ["right"] and p.eval(PARTS_AT % "right") == ["now", "days", "rain", "wind", "tides"]
         edge_ = 31 if band else 0
         left, top, right, bottom = p.eval(RECT % "places.right.querySelector('.bars')")
         assert left >= 1120 and right <= 1280 - edge_, "its words touch neither the photo nor the border"
         date = p.eval(RECT % "caption")
         column = p.eval(RECT % "places.right.querySelector('.in')")
-        assert column[1] >= edge_ and column[3] <= date[1], "all of it above the date"
-        if not band:
-            assert date[0] >= 1115 and date[2] <= 1280 and abs((date[0] + date[2]) / 2 - (column[0] + column[2]) / 2) < 2, "centred under the column"
+        assert column[1] >= edge_ and column[3] <= 720 - edge_
+        assert date[0] > 160 and date[2] < 1120, "on the photo, clear of the weather"
         for size in ("medium", "large"):
             p.eval(f"out.settings.weather_size = '{size}'; fitOutside(400, 300); true")
             assert p.eval(SHOWN) == [], "too wide to sit beside it"
@@ -407,7 +407,49 @@ def test_small_fits_everything_on_the_right_of_a_landscape_photo_with_the_date_u
         p.close()
 
 
-def test_the_sizes_scale_the_weather_and_the_news_apart_and_keep_the_date_level(tmp_path):
+def test_the_compass_points_the_way_the_wind_blows(tmp_path):
+    # Ben, 28 Dec 2026, his pick of three mock-ups; and "Five days can go, it's apparent it's five days"
+    p = show_page(tmp_path, (400, 300), **everywhere("right"), wind_at="right")
+    try:
+        p.wait_for(ON % "weather", 5)
+        words = "weatherBox.querySelector('[data-part=wind]').textContent"
+        for part in ("WIND", "33", "km/h", "From the north-east", "Gusts 72"):
+            assert part.lower() in p.eval(words).lower()
+        tip = "(() => { const c = weatherBox.querySelector('.compass').getBoundingClientRect(), n = weatherBox.querySelector('.needle path').getBoundingClientRect(); return [n.left + n.width / 2 - c.left - c.width / 2, n.top + n.height / 2 - c.top - c.height / 2]; })()"
+        x, y = p.eval(tip)
+        assert x < -15 and y > 15, "from the north-east, so the arrow's head is at the south-west"
+        assert "five days" not in p.eval("weatherBox.textContent").lower()
+        p.eval("Object.assign(out.weather.wind, { speed: 0, gusts: 4 }); drawWeather(); true")
+        assert "Calm" in p.eval(words) and p.eval("weatherBox.querySelectorAll('.needle').length") == 0
+        p.eval("out.weather.wind = null; drawWeather(); true")
+        assert p.eval(PARTS_AT % "right") == ["now", "days", "rain"]
+    finally:
+        p.close()
+
+
+@pytest.mark.parametrize("size", ((400, 300), (300, 400), (1200, 400)))
+def test_the_date_sits_centred_at_the_foot_of_the_photo_and_over_the_headlines(tmp_path, size):
+    # Ben, 28 Dec 2026: "the position needs to match the cards option, and only appears when not a card"
+    p = show_page(tmp_path, size, item={"taken": "2022-09-28T12:00:00Z"}, caption=True)
+    foot = min(1080, 1080 - (1080 - 1920 * size[1] / size[0]) / 2)
+    try:
+        p.wait_for("out.foot !== undefined && " + ON % "caption" + " && " + ON % "news", 5)
+        p.eval(f"fitOutside{size}; true")
+        left, top, right, bottom = p.eval(RECT % "caption")
+        assert abs((left + right) / 2 - 960) < 1, "centred, as a print's is"
+        assert bottom <= foot - 10 and top > foot - 130, "on the photo, near its foot"
+        assert bottom <= p.eval(RECT % "newsBox")[1], "over the headlines, never through them"
+        assert "0.5" in p.eval("getComputedStyle(caption, '::before').backgroundColor"), "a soft shade behind it, to read on a bright sky"
+        p.eval(KEY % "n")
+        left, top, right, bottom = p.eval(RECT % "caption")
+        assert foot - 32 < bottom <= foot - 10, "no headlines: at the foot itself"
+        p.eval("body.className = 'prints live'; true")
+        assert p.eval("getComputedStyle(caption).display") == "none", "a print has its own"
+    finally:
+        p.close()
+
+
+def test_the_sizes_scale_the_weather_and_the_news_apart_and_keep_the_headline_level(tmp_path):
     p = show_page(tmp_path, (400, 300), item={"taken": "2022-09-28T12:00:00Z"}, caption=True)
     tall = "places.right.querySelector('.bars').getBoundingClientRect().height"
     try:
@@ -421,12 +463,13 @@ def test_the_sizes_scale_the_weather_and_the_news_apart_and_keep_the_date_level(
         assert abs(p.eval(pace) - 75) < .1
         p.eval("out.settings.news_size = 'small'; placeNews(); true")
         assert abs(p.eval(pace) - 75 * .67) < .1, "smaller words crawl slower, to read at the same pace"
+        lines = []
         for size, font in (("small", 14.74), ("medium", 18.48), ("large", 22)):
-            for side in ("left", "right"):
-                p.eval(f"Object.assign(out.settings, {{news_size: '{size}', weather_size: '{size}', caption_at: '{side}'}}); drawWeather(); true")
-                assert abs(float(p.eval("getComputedStyle(newsBox).fontSize")[:-2]) - font) < .1
-                date, line = p.eval(f"{BASELINE}(caption)"), p.eval(f"{BASELINE}(newsBox.querySelector('.item'))")
-                assert abs(date - line) < 1, (size, side, date, line)
+            p.eval(f"Object.assign(out.settings, {{news_size: '{size}', weather_size: '{size}'}}); drawWeather(); true")
+            assert abs(float(p.eval("getComputedStyle(newsBox).fontSize")[:-2]) - font) < .1
+            lines.append(p.eval(f"{BASELINE}(newsBox.querySelector('.item'))"))
+            assert p.eval(RECT % "caption")[3] <= p.eval(RECT % "newsBox")[1], "the date stays above it"
+        assert max(lines) - min(lines) < 1, lines
         p.eval("for (const k of PARTS) out.settings[k + '_at'] = 'bottom'; out.settings.weather_size = 'small'; drawWeather(); true")
         strip = p.eval(RECT % "places.bottom.querySelector('.in')")
         assert abs(strip[3] - (1080 - 24)) < 2 and abs((strip[0] + strip[2]) / 2 - 960) < 2, "a smaller strip stays centred at the bottom"
@@ -531,17 +574,16 @@ BASELINE = """(el => { const s = document.createElement('span'); s.style.cssText
     el.appendChild(s); const y = s.getBoundingClientRect().bottom; s.remove(); return y; })"""
 
 
-def test_the_headline_sits_level_with_the_date_with_or_without_a_border(tmp_path):
-    # Ben, 26 Dec 2026: "it needs to go up slightly so it's inline with the date"
+def test_the_date_sits_just_over_the_headline_with_or_without_a_border(tmp_path):
+    # they were level (Ben, 26 Dec 2026) until the date moved on to the photo (28 Dec 2026)
     for framed in (False, True):
         extra = {"item": {"border": "christmas", "taken": "2022-06-03T10:00:00Z"}, "borders": True} if framed else {"item": {"taken": "2022-06-03T10:00:00Z"}}
         p = show_page(tmp_path, (400, 300), caption=True, **extra)
         try:
             p.wait_for(ON % "news" + " && " + ON % "caption" + (" && document.body.classList.contains('framed')" if framed else ""), 10)
-            date = p.eval(f"{BASELINE}(document.getElementById('caption'))")
-            p.wait_for("!!newsBox.querySelector('.item')", 5)
-            line = p.eval(f"{BASELINE}(newsBox.querySelector('.item'))")
-            assert abs(date - line) < 1, (framed, date, line)
+            date, line = p.eval(RECT % "caption"), p.eval(RECT % "newsBox")
+            assert 0 <= line[1] - date[3] < 16, (framed, date, line)
+            assert line[3] <= 1080 - (46 if framed else 0)
         finally:
             p.close()
 

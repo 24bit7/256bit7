@@ -20,6 +20,7 @@ def forecast(start="2026-12-25", days=6, chance=None, codes=None, daily_codes=No
                    "temperature_2m": [temp] * n,
                    "weather_code": [(codes or {}).get(h, 3) for h in range(n)],
                    "precipitation_probability": [chance.get(h, 5) for h in range(n)],
+                   "wind_speed_10m": [32.6] * n, "wind_gusts_10m": [71.9] * n, "wind_direction_10m": [48] * n,
                    "is_day": [(is_day or (lambda h: 1 if 8 <= h % 24 < 16 else 0))(h) for h in range(n)]},
         "daily": {"time": [(first + timedelta(days=d)).strftime("%Y-%m-%d") for d in range(days)],
                   "weather_code": (daily_codes or [61, 2, 0, 3, 61, 3])[:days],
@@ -88,6 +89,26 @@ def test_fahrenheit_where_people_use_it_and_the_choice_goes_in_the_request():
     weather.fetch({"lat": 50.83, "lon": -0.17}, "celsius", get)
     assert asked[0][1]["temperature_unit"] == "fahrenheit" and "temperature_unit" not in asked[1][1]
     assert asked[0][1]["latitude"] == 50.83 and set(asked[0][1]) >= {"hourly", "daily", "timezone"}
+
+
+def test_the_wind_in_miles_where_the_signs_are_and_without_it_the_weather_still_shows():
+    # Ben, 28 Dec 2026
+    got = weather.shape(forecast(), "celsius", NOON)
+    assert got["wind"] == {"speed": 33, "gusts": 72, "unit": "km/h", "from": "north-east", "deg": 48}
+    raw = forecast()
+    raw["hourly_units"] = {"wind_speed_10m": "mp/h"}  # as Open-Meteo spells it
+    raw["hourly"]["wind_direction_10m"][12] = 359
+    assert [weather.shape(raw, "celsius", NOON)["wind"][k] for k in ("unit", "from")] == ["mph", "north"]
+    for spoil in (lambda h: h.pop("wind_speed_10m"), lambda h: h["wind_gusts_10m"].__setitem__(12, None)):
+        raw = forecast()
+        spoil(raw["hourly"])
+        got = weather.shape(raw, "celsius", NOON)
+        assert got["wind"] is None and got["now"]["temp"] == 8
+    asked = []
+    for code in ("GB", "US", "NZ", ""):
+        weather.fetch({"lat": 1, "lon": 2, "country_code": code}, "celsius", lambda url, params: asked.append(params) or "{}")
+    assert [a.get("wind_speed_unit") for a in asked] == ["mph", "mph", None, None], "whatever the temperature is in"
+    assert all("wind_gusts_10m" in a["hourly"] for a in asked)
 
 
 def test_finding_the_town_keeps_only_a_rough_position():
