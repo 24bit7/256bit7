@@ -5,18 +5,27 @@ From Open-Meteo, which is free and needs no key or sign-up. Settings looks the t
 hour while a show runs (kept.py). A forecast more than three hours old isn't shown at all.
 Fahrenheit is the default where it's what people use, and Settings can change it either way:
 expats in the US may still want Celsius.
+
+The tides (Ben, 28 Dec 2026) come from Open-Meteo's marine service, asked only while Tides is on:
+the sea's level hour by hour, from which the highs and lows are worked out here. A town with no sea
+near it gets no levels, and so no tides. They're from a model of the world's seas, good enough for a
+walk on the beach and not for a boat.
 """
 import json
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import kept
 from kept import Kept
 
 PLACE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+MARINE_URL = "https://marine-api.open-meteo.com/v1/marine"
 EVERY = 60 * 60  # fetched again after an hour
 STALE = 3 * 60 * 60  # not shown after three
+TIDES_EVERY, TIDES_STALE = 6 * 60 * 60, 24 * 60 * 60  # tides are known days ahead, and three days are asked for
+APART = 3  # hours: a high or low is the highest or lowest this long either side, so a ripple isn't a tide
 DAYS = 5
 FIRST_HOUR, LAST_HOUR = 7, 22  # the chance of rain chart runs from 7 am to 10 pm
 RAIN_FROM = 50  # "Rain from 1 pm" once an hour ahead has this chance or more
@@ -164,11 +173,57 @@ def shape(raw, unit, now=None):
             "days": days, "rain": {"label": label, "hours": hours, "now": mark}}
 
 
-class Forecast:
-    """The show's weather: what the page draws, or None. Never waits on the internet (kept.py)."""
+def fetch_tides(place, get=None):
+    get = get or kept.http_get
+    return json.loads(get(MARINE_URL, {"latitude": place["lat"], "longitude": place["lon"], "timezone": "auto",
+                                       "forecast_days": 3, "hourly": "sea_level_height_msl"}))
 
-    def __init__(self, path, place, unit, log=None, get=None, clock=time.time, background=True):
+
+def turns(times, levels):
+    """Every high and low in the hourly levels, [(when, "High" or "Low")]. The minute comes from the
+    curve through the hour and its two neighbours."""
+    out = []
+    for i in range(APART, len(levels) - APART):
+        near = levels[i - APART:i + APART + 1]
+        if any(v is None for v in near):
+            continue
+        before, here, after = near[:APART], near[APART], near[APART + 1:]
+        if here > max(before) and here >= max(after):
+            kind = "High"
+        elif here < min(before) and here <= min(after):
+            kind = "Low"
+        else:
+            continue
+        bend = before[-1] - 2 * here + after[0]
+        out.append((times[i] + timedelta(hours=(before[-1] - after[0]) / (2 * bend) if bend else 0), kind))
+    return out
+
+
+def shape_tides(raw, now=None):
+    """The next high and low, whichever comes first, as the page draws them:
+    {next: [["High", "2:14 pm"], ["Low", "8:40 pm"]], coming_in}. None away from the sea."""
+    now = now or local_now(raw)
+    times = [datetime.fromisoformat(t) for t in raw["hourly"]["time"]]
+    ahead = [t for t in turns(times, raw["hourly"]["sea_level_height_msl"]) if t[0] > now]
+    if not ahead:
+        return None
+    first = ahead[0]
+    second = next((t for t in ahead if t[1] != first[1]), None)
+    if second is None:
+        return None
+    return {"next": [[kind, f"{t.hour % 12 or 12}:{t.minute:02d} {'am' if t.hour < 12 else 'pm'}"] for t, kind in (first, second)],
+            "coming_in": first[1] == "High"}
+
+
+class Forecast:
+    """The show's weather: what the page draws, or None. Never waits on the internet (kept.py).
+    With `tides`, `tides` in the answer has the next two, or None when there are none to hand."""
+
+    def __init__(self, path, place, unit, log=None, get=None, clock=time.time, background=True, tides=False):
         self.unit = unit
+        path = Path(path)
+        self.sea = Kept(path.with_name("tides.json"), lambda: fetch_tides(place, get), [place["lat"], place["lon"]],
+                        TIDES_EVERY, TIDES_STALE, log=log, clock=clock, background=background) if tides else None
         self.log = log or (lambda msg: None)
         self.kept = Kept(path, lambda: fetch(place, unit, get), [place["lat"], place["lon"], unit],
                          EVERY, STALE, log=log, clock=clock, background=background)
@@ -178,7 +233,18 @@ class Forecast:
         if raw is None:
             return None
         try:
-            return shape(raw, self.unit, at)
+            got = shape(raw, self.unit, at)
         except (KeyError, IndexError, TypeError, ValueError) as e:
             self.log(f"weather not read: {type(e).__name__}: {e}")
+            return None
+        return got and {**got, "tides": self._tides(at)}
+
+    def _tides(self, at):
+        raw = self.sea and self.sea.get()
+        if not raw:
+            return None
+        try:
+            return shape_tides(raw, at)
+        except (KeyError, IndexError, TypeError, ValueError) as e:
+            self.log(f"tides not read: {type(e).__name__}: {e}")
             return None

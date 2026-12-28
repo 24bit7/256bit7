@@ -24,9 +24,12 @@ Windows runs. A file from before profiles becomes a single profile called Home.
 
 The weather and the news (Ben, 25 Dec 2026), both on by default. The town, the place Open-Meteo
 found for it and the units are shared, one house, one town; `units` "" means from the town's
-country. Per profile: `weather`, `weather_days` (highs, or highs and lows), `rain_chart`,
-`weather_at` (left and right sit beside the photo, top and bottom over it), `news`, `news_from` (the
+country. Per profile: `weather`, `weather_days` (highs, or highs and lows), `news`, `news_from` (the
 ticked sources, news.SOURCES; one or more since 26 Dec 2026), `news_at` and `news_shade` (a fade or a band behind the line, Ben, 26 Dec 2026).
+Each part of the weather (WEATHER_PARTS) has its own place and background since 28 Dec 2026: `now_at`,
+`days_at`, `rain_at`, `tides_at` (left and right sit beside the photo, top and bottom over it, or off)
+and `now_back` and so on. `weather_over` keeps the sides on over a photo that's in the way. A file
+with the one `weather_at` and `rain_chart` from before has them carried over.
 `news_skips` {source: words} is shared: the words are about the source, not who's watching (news.py).
 `borders` (Ben, 25 Dec 2026, off by default, per profile) draws a rule's or a birthday's border
 round the screen (rules.BORDERS).
@@ -43,7 +46,9 @@ SHOW = ("everything", "people", "people_and_scenery")
 FLAT_DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption": True, "show": "everything",
             "source": False, "sources": {}, "on_this_day": False, "otd_every": 7, "otd_linger": 15,
             "birthdays": {}, "text_size": 0.8, "rules": [rules_mod.rule_to_dict(r) for r in rules_mod.DEFAULT_RULES],
-            "weather": True, "weather_days": "highs", "rain_chart": True, "weather_at": "right",
+            "weather": True, "weather_days": "highs", "weather_over": False,
+            "now_at": "right", "days_at": "right", "rain_at": "right", "tides_at": "off",
+            "now_back": "fade", "days_back": "fade", "rain_back": "fade", "tides_back": "fade",
             "news": True, "news_from": [news_mod.DEFAULT], "news_at": "bottom", "news_shade": "fade",
             "news_skips": news_mod.SKIP_DEFAULTS, "borders": False, "town": "", "place": None, "units": ""}
 SHOW_NAMES = {"everything": "Everything", "people": "People", "people_and_scenery": "People and scenery"}
@@ -51,8 +56,10 @@ HOLD_MIN, HOLD_MAX = 3, 120
 EVERY_MIN, EVERY_MAX = 2, 100
 TEXT_MIN, TEXT_MAX = 0.6, 1.4  # the settings window's text, changed with Ctrl and the wheel (Ben, 27 Nov 2026)
 WEATHER_DAYS = ("highs", "highs_lows")
-WEATHER_AT = ("left", "right", "top", "bottom")
-NEWS_AT = ("top", "bottom")
+WEATHER_PARTS = ("now", "days", "rain", "tides")
+WEATHER_AT = ("off", "left", "right", "top", "bottom")
+WEATHER_BACK = ("fade", "panel", "none")
+NEWS_AT = ("top", "centre", "bottom")
 NEWS_SHADE = ("fade", "band", "none")
 SKIP_MAX, WORD_MAX = 30, 40  # news_skips: how many words a source has, and how long each
 UNITS = ("", "celsius", "fahrenheit")  # "": from the town's country (weather.units_for)
@@ -129,7 +136,7 @@ def clean_flat(raw):
             s["hold"] = int(raw.get("hold", s["hold"]))
         except (TypeError, ValueError):
             pass
-        for k in ("backdrop", "caption", "source", "on_this_day", "weather", "rain_chart", "news", "borders"):
+        for k in ("backdrop", "caption", "source", "on_this_day", "weather", "weather_over", "news", "borders"):
             if k in raw:
                 s[k] = bool(raw[k])
         for k in ("otd_every", "otd_linger"):
@@ -151,8 +158,12 @@ def clean_flat(raw):
             pass
         if raw.get("show") in SHOW:
             s["show"] = raw["show"]
-        for k, allowed in (("weather_days", WEATHER_DAYS), ("weather_at", WEATHER_AT), ("news_at", NEWS_AT), ("news_shade", NEWS_SHADE),
-                           ("units", UNITS)):
+        if raw.get("weather_at") in WEATHER_AT:  # from before each part had its own place
+            s["now_at"] = s["days_at"] = s["rain_at"] = raw["weather_at"]
+        if "rain_chart" in raw and not raw["rain_chart"]:
+            s["rain_at"] = "off"
+        for k, allowed in (("weather_days", WEATHER_DAYS), ("news_at", NEWS_AT), ("news_shade", NEWS_SHADE), ("units", UNITS),
+                           *((f"{p}_at", WEATHER_AT) for p in WEATHER_PARTS), *((f"{p}_back", WEATHER_BACK) for p in WEATHER_PARTS)):
             if raw.get(k) in allowed:
                 s[k] = raw[k]
         if "news_from" in raw:

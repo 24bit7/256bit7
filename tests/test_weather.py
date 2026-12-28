@@ -104,6 +104,54 @@ def test_finding_the_town_keeps_only_a_rough_position():
     assert weather.find_place("  ", get) is None
 
 
+def sea(high=2.25, period=12.4, start="2026-12-25", days=3, size=2.5):
+    """Open-Meteo's marine answer, made up: high water at `high` hours, then every `period`."""
+    import math
+    first = datetime.fromisoformat(start)
+    return {"utc_offset_seconds": 0, "hourly": {"time": [(first + timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M") for h in range(24 * days)],
+            "sea_level_height_msl": [round(size * math.cos(2 * math.pi * (h - high) / period), 2) for h in range(24 * days)]}}
+
+
+def minutes(text):
+    t = datetime.strptime(text.upper(), "%I:%M %p")
+    return t.hour * 60 + t.minute
+
+
+def test_the_next_high_and_low_come_from_the_hourly_levels():
+    # high water at 2:15 and every 12.4 hours: 14:39 next, then low at 20:51
+    got = weather.shape_tides(sea(), NOON)
+    assert [k for k, _ in got["next"]] == ["High", "Low"] and got["coming_in"] is True
+    assert abs(minutes(got["next"][0][1]) - (14 * 60 + 39)) <= 5 and abs(minutes(got["next"][1][1]) - (20 * 60 + 51)) <= 5
+    later = weather.shape_tides(sea(), NOON.replace(hour=16))
+    assert [k for k, _ in later["next"]] == ["Low", "High"] and later["coming_in"] is False, "worked out afresh as time passes"
+
+
+def test_no_tides_inland_and_a_ripple_is_not_a_tide():
+    inland = sea()
+    inland["hourly"]["sea_level_height_msl"] = [None] * 72
+    assert weather.shape_tides(inland, NOON) is None
+    ripple = sea()
+    ripple["hourly"]["sea_level_height_msl"][13] -= 0.6  # a dip on the way up
+    assert [k for k, _ in weather.shape_tides(ripple, NOON)["next"]] == ["High", "Low"]
+
+
+def test_the_sea_is_asked_only_for_tides_and_failing_leaves_the_weather(tmp_path):
+    place, asked = {"lat": 1.0, "lon": 2.0}, []
+
+    def get(url, params):
+        asked.append(url)
+        if url == weather.MARINE_URL and len(asked) > 3:
+            raise OSError("offline")
+        return json.dumps(sea() if url == weather.MARINE_URL else forecast()).encode()
+    off = weather.Forecast(tmp_path / "a" / "weather.json", place, "celsius", get=get, background=False)
+    assert off.now(NOON)["tides"] is None and asked == [weather.FORECAST_URL]
+    on = weather.Forecast(tmp_path / "b" / "weather.json", place, "celsius", get=get, background=False, tides=True)
+    assert on.now(NOON)["tides"]["coming_in"] is True
+    down = weather.Forecast(tmp_path / "c" / "weather.json", place, "celsius", get=get, background=False, tides=True)
+    got = down.now(NOON)
+    assert got["now"]["temp"] == 8 and got["tides"] is None
+
+
 class Clock:
     def __init__(self):
         self.t = 1_000_000.0

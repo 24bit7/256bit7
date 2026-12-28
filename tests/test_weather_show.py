@@ -23,15 +23,17 @@ HOVE = {"name": "Hove", "admin1": "England", "country": "United Kingdom", "count
 
 def test_weather_and_news_are_on_by_default_highs_only_on_the_right_and_news_at_the_bottom():
     s = clean_flat({})
-    assert s["weather"] and s["news"] and s["rain_chart"]
-    assert (s["weather_days"], s["weather_at"], s["news_at"]) == ("highs", "right", "bottom")
+    assert s["weather"] and s["news"] and s["weather_over"] is False
+    assert (s["weather_days"], s["news_at"]) == ("highs", "bottom")
+    assert [s[f"{k}_at"] for k in settings_mod.WEATHER_PARTS] == ["right", "right", "right", "off"], "tides off (Ben, 28 Dec 2026)"
+    assert {s[f"{k}_back"] for k in settings_mod.WEATHER_PARTS} == {"fade"}
     assert (s["town"], s["place"], s["units"]) == ("", None, "")
 
 
 def test_bad_weather_settings_are_put_right():
-    s = clean_flat({"weather": 0, "weather_days": "lows", "weather_at": "middle", "news_at": "left", "units": "kelvin",
+    s = clean_flat({"weather": 0, "weather_days": "lows", "now_at": "middle", "rain_back": "black", "news_at": "left", "units": "kelvin",
                     "town": "  Hove   East  Sussex ", "place": {"name": "Hove", "lat": "50.83088", "lon": -0.1672, "country_code": "gbr"}})
-    assert s["weather"] is False and s["weather_days"] == "highs" and s["weather_at"] == "right" and s["news_at"] == "bottom"
+    assert s["weather"] is False and s["weather_days"] == "highs" and s["now_at"] == "right" and s["rain_back"] == "fade" and s["news_at"] == "bottom"
     assert s["units"] == "" and s["town"] == "Hove East Sussex"
     assert s["place"] == {"name": "Hove", "admin1": "", "country": "", "country_code": "GB", "lat": 50.83, "lon": -0.17}
     for bad in ({"name": "X", "lat": 200, "lon": 0}, {"name": "", "lat": 1, "lon": 1}, {"lat": "x", "lon": 1, "name": "X"}, "Hove"):
@@ -40,12 +42,23 @@ def test_bad_weather_settings_are_put_right():
 
 def test_the_town_and_units_are_shared_and_the_rest_is_per_profile():
     s = clean({"town": "Hove", "place": HOVE, "units": "fahrenheit",
-               "profiles": {"Home": {"weather_at": "left", "news": False}, "Nana": {"weather_at": "top", "weather_days": "highs_lows"}}})
+               "profiles": {"Home": {"tides_at": "left", "news": False}, "Nana": {"now_at": "top", "weather_days": "highs_lows"}}})
     assert s["town"] == "Hove" and s["place"] == HOVE and s["units"] == "fahrenheit"
     assert "town" not in s["profiles"]["Home"] and "place" not in s["profiles"]["Nana"]
     home, nana = flat(s, "Home"), flat(s, "Nana")
-    assert (home["weather_at"], home["news"], home["place"]) == ("left", False, HOVE)
-    assert (nana["weather_at"], nana["weather_days"], nana["news"], nana["units"]) == ("top", "highs_lows", True, "fahrenheit")
+    assert (home["tides_at"], home["news"], home["place"]) == ("left", False, HOVE)
+    assert (nana["now_at"], nana["weather_days"], nana["news"], nana["units"]) == ("top", "highs_lows", True, "fahrenheit")
+
+
+def test_the_one_place_and_the_rain_tick_from_before_carry_over():
+    # Ben, 28 Dec 2026: each part of the weather has its own place; a file from before keeps its look
+    at = lambda raw: [clean_flat(raw)[f"{k}_at"] for k in settings_mod.WEATHER_PARTS]
+    assert at({"weather_at": "left", "rain_chart": True}) == ["left", "left", "left", "off"]
+    assert at({"weather_at": "bottom", "rain_chart": False}) == ["bottom", "bottom", "off", "off"]
+    assert at({"rain_chart": False}) == ["right", "right", "off", "off"]
+    assert at({"weather_at": "left", "now_at": "top", "rain_at": "right", "rain_chart": False}) == ["top", "left", "right", "off"], "its own place wins"
+    assert not {"weather_at", "rain_chart"} & set(clean_flat({"weather_at": "left", "rain_chart": False}))
+    assert clean_flat({"news_at": "centre"})["news_at"] == "centre"
 
 
 def test_news_from_the_bbc_with_a_fade_and_each_source_keeps_its_own_skip_words():
@@ -86,6 +99,9 @@ def test_no_weather_without_a_town_and_the_units_follow_the_country_unless_chose
     assert made(place={**HOVE, "country_code": "US"}, units="celsius")[0].unit == "celsius", "the expat in Texas"
     assert made(place=HOVE, units="fahrenheit")[0].unit == "fahrenheit"
     assert made(place=HOVE, weather=False, news=False) == (None, None)
+    assert made(place=HOVE)[0].sea is None, "tides off: the sea is never asked about"
+    assert made(place=HOVE, tides_at="right")[0].sea.path == tmp_path / "tides.json"
+    assert made(place=HOVE, now_at="off", days_at="off", rain_at="off")[0] is None, "every part off: nothing to fetch"
     bbc, = made()[1].desks
     assert (bbc.source, bbc.name, bbc.skip) == ("bbc", "BBC News", ["Quiz*", "Watch*"])
     sky, = made(news_from="sky", news_skips={"bbc": ["Quiz*"], "sky": ["Live*"]})[1].desks
@@ -148,8 +164,8 @@ def test_the_settings_page_saves_the_weather_and_news_and_finds_the_town(setting
     p = settings_page
     p.eval(f"fill({json.dumps(settings_mod.flat(settings_mod.DEFAULTS))}); fillTown({{}}); true")
     v = p.eval("flatValues()")
-    assert (v["weather"], v["weather_days"], v["rain_chart"], v["weather_at"], v["news"], v["news_at"]) == (
-        True, "highs", True, "right", True, "bottom")
+    assert (v["weather"], v["weather_days"], v["weather_over"], v["news"], v["news_at"]) == (True, "highs", False, True, "bottom")
+    assert [v[f"{k}_at"] for k in settings_mod.WEATHER_PARTS] == ["right", "right", "right", "off"]
     assert (v["town"], v["place"], v["units"]) == ("", None, "")
     assert p.eval("segValue('#units', 'units')") == "celsius", "no town yet: Celsius shown"
     # typing a town: looked up, found, and an American town shows Fahrenheit without fixing it
@@ -163,10 +179,17 @@ def test_the_settings_page_saves_the_weather_and_news_and_finds_the_town(setting
     p.eval("document.querySelector('#units [data-units=celsius]').click(); true")
     assert p.eval("flatValues().units") == "celsius", "clicked: kept"
     # the other choices
-    p.eval("""document.querySelector('#weatherAt [data-at=top]').click(); document.querySelector('#weatherDays [data-days=highs_lows]').click();
-              document.querySelector('#newsAt [data-at=top]').click(); document.querySelector('[data-switch=rain_chart]').click(); true""")
+    p.eval("""window.pick = (id, v) => { const x = document.getElementById(id); x.value = v; x.dispatchEvent(new Event('change')); };
+              pick('daysAt', 'top'); pick('daysBack', 'panel'); pick('rainAt', 'off'); pick('tidesAt', 'left'); document.querySelector('#weatherOver [data-over=show]').click(); document.querySelector('#weatherDays [data-days=highs_lows]').click();
+              document.querySelector('#newsAt [data-at=centre]').click(); true""")
     v = p.eval("flatValues()")
-    assert (v["weather_at"], v["weather_days"], v["news_at"], v["rain_chart"]) == ("top", "highs_lows", "top", False)
+    assert (v["weather_days"], v["news_at"], v["weather_over"]) == ("highs_lows", "centre", True)
+    assert [v[f"{k}_at"] for k in settings_mod.WEATHER_PARTS] == ["right", "top", "off", "left"]
+    assert [v[f"{k}_back"] for k in settings_mod.WEATHER_PARTS] == ["fade", "panel", "fade", "fade"]
+    assert clean_flat(v) == {**clean_flat({}), **v}, "every choice on the page is one settings.py keeps"
+    tv = "['left', 'right', 'top', 'bottom'].map(at => [...document.querySelectorAll('#weatherTv .' + at + ' b')].map(b => b.textContent).join())"
+    assert p.eval(tv) == ["Tides", "Now", "Days", ""], "the small TV shows it"
+    assert p.eval("[document.getElementById('rainBack').disabled, document.getElementById('nowBack').disabled]") == [True, False]
     # not found: said so, nothing kept
     p.eval("reply.find_town = {place: null, error: 'Not found. Try the nearest big town.'}; t.value = 'Qqq'; t.dispatchEvent(new Event('change')); true")
     p.eval("townDone()")
@@ -195,6 +218,13 @@ addEventListener('load', () => dispatchEvent(new Event('pywebviewready')));
 </script>"""
 
 
+TIDES = {"next": [["High", "2:14 pm"], ["Low", "8:40 pm"]], "coming_in": True}
+
+
+def everywhere(at):
+    return {f"{k}_at": at for k in ("now", "days", "rain")}
+
+
 def show_page(tmp_path, photo_size, item=None, **settings):
     import edge
     if not edge.available():
@@ -203,7 +233,7 @@ def show_page(tmp_path, photo_size, item=None, **settings):
     Image.new("RGB", photo_size, (40, 90, 160)).save(tmp_path / "photo.jpg")
     s = {**clean_flat({}), "effects": ["fade"], "hold": 30, "caption": False, "place": HOVE, **settings}
     fake = (SHOW_API.replace("__SETTINGS__", json.dumps(s)).replace("__PHOTO__", (tmp_path / "photo.jpg").as_uri()).replace("__ITEM__", json.dumps(item or {}))
-            .replace("__WEATHER__", json.dumps(weather.shape(forecast(chance={13: 70, 14: 85}), "celsius", NOON))))
+            .replace("__WEATHER__", json.dumps(weather.shape(forecast(chance={13: 70, 14: 85}), "celsius", NOON) | {"tides": TIDES})))
     page = (UI / "effects.html").read_text(encoding="utf-8")
     (tmp_path / "show.html").write_text(page.replace("<head>", f'<head><base href="{UI.as_uri()}/">' + fake, 1), encoding="utf-8")
     p = edge.Page("about:blank")
@@ -215,13 +245,16 @@ def show_page(tmp_path, photo_size, item=None, **settings):
 
 KEY = "document.dispatchEvent(new KeyboardEvent('keydown', {key: '%s'}))"
 ON = "document.getElementById('%s').classList.contains('on')"
+SHOWN = "Object.keys(places).filter(shownAt)"
+PARTS_AT = "partsAt('%s').map(p => p.dataset.part)"
+RECT = "(() => { const r = %s.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()"
 
 
 def test_the_column_sits_beside_a_photo_with_room_and_w_and_n_dont_end_the_show(tmp_path):
     p = show_page(tmp_path, (400, 300))  # four by three: a 240 pixel border each side on a 1920 by 1080 screen
     try:
         p.wait_for(ON % "weather", 5)
-        assert p.eval("weatherBox.className") == "col right on"
+        assert p.eval("places.right.className") == "wx col right on" and p.eval(SHOWN) == ["right"]
         assert p.eval("weatherBox.querySelector('.now').textContent") == "8°"
         assert p.eval("weatherBox.querySelector('.words').textContent") == "Rain from 1 pm"
         assert p.eval("[...weatherBox.querySelectorAll('.day > span:first-child')].map(s => s.textContent)") == ["Today", "Sat", "Sun", "Mon", "Tue"]
@@ -229,8 +262,8 @@ def test_the_column_sits_beside_a_photo_with_room_and_w_and_n_dont_end_the_show(
         assert p.eval("getComputedStyle(weatherBox.querySelector('.hi')).color") == "rgb(124, 196, 255)", "highs in the chart's blue"
         assert p.eval("[weatherBox.querySelectorAll('.bars i').length, weatherBox.querySelectorAll('.bars i.past').length, "
                       "weatherBox.querySelector('.bars i.now') && weatherBox.querySelector('.bars i.now').style.height]") == [16, 5, "5%"]
-        box = p.eval("JSON.stringify(weatherBox.getBoundingClientRect())")
-        assert json.loads(box)["left"] >= 1680, "inside the right border"
+        assert p.eval(PARTS_AT % "right") == ["now", "days", "rain"], "tides are off until asked for"
+        assert p.eval(RECT % "places.right")[0] >= 1680, "inside the right border"
         assert p.eval(ON % "news") and "BBC News" in p.eval("newsBox.textContent")
         p.eval(KEY % "w")
         p.wait_for("!" + ON % "weather", 5)
@@ -252,35 +285,99 @@ def test_the_column_sits_beside_a_photo_with_room_and_w_and_n_dont_end_the_show(
         p.close()
 
 
-def test_a_photo_that_fills_the_side_hides_the_column_and_prints_never_do(tmp_path):
-    p = show_page(tmp_path, (1600, 900), weather_at="left")  # sixteen by nine: no border
+def test_a_photo_that_fills_the_side_hides_the_column_unless_told_to_show_over_it(tmp_path):
+    p = show_page(tmp_path, (1600, 900), **everywhere("left"))  # sixteen by nine: no border
     try:
-        p.wait_for("weatherBox.className === 'col left'", 5)
-        assert not p.eval(ON % "weather")
+        p.wait_for("partsAt('left').length === 3 && !out.fits.left", 5)
+        assert p.eval(SHOWN) == []
         p.eval("fitOutside(400, 300)")
-        assert p.eval(ON % "weather"), "a four by three photo leaves room"
+        assert p.eval(SHOWN) == ["left"], "a four by three photo leaves room"
         p.eval("fitOutside(1000, 700)")  # a 240 pixel border would need four by three or narrower
-        assert not p.eval(ON % "weather")
-        p.eval("fitOutside(0, 0)")
-        assert p.eval(ON % "weather"), "Prints: the photos lie on a table"
+        assert p.eval(SHOWN) == []
+        p.eval("out.settings.weather_over = true; drawWeather()")
+        assert p.eval(SHOWN) == ["left"], "Show over it (Ben, 28 Dec 2026)"
+        p.eval("out.settings.weather_over = false; fitOutside(0, 0)")
+        assert p.eval(SHOWN) == ["left"], "Prints: the photos lie on a table"
     finally:
         p.close()
 
 
 def test_top_and_bottom_strips_always_show_and_the_headline_sits_inside_the_weather(tmp_path):
-    p = show_page(tmp_path, (1600, 900), weather_at="bottom", weather_days="highs_lows", rain_chart=False)
+    p = show_page(tmp_path, (1600, 900), **{**everywhere("bottom"), "rain_at": "off"}, weather_days="highs_lows")
     try:
         p.wait_for(ON % "weather", 5)
-        assert p.eval("weatherBox.className") == "strip bottom on", "over the photo, whatever its shape"
+        assert p.eval(SHOWN) == ["bottom"], "over the photo, whatever its shape"
         assert p.eval("[weatherBox.querySelectorAll('.hi').length, weatherBox.querySelectorAll('.dim').length]") == [5, 5], "highs and lows"
         assert p.eval("weatherBox.querySelectorAll('.bars').length") == 0, "no rain chart"
-        news, wx = (json.loads(p.eval(f"JSON.stringify({b}.getBoundingClientRect())")) for b in ("newsBox", "weatherBox"))
-        assert news["bottom"] <= wx["top"], "the headline sits just above the weather"
+        assert p.eval(RECT % "newsBox")[3] <= p.eval(RECT % "places.bottom")[1], "the headline sits just above the weather"
         p.eval("out.settings.news_at = 'top'; placeNews()")
-        assert json.loads(p.eval("JSON.stringify(newsBox.getBoundingClientRect())"))["top"] < 60
-        p.eval("out.settings.weather_at = 'top'; drawWeather()")
-        news, wx = (json.loads(p.eval(f"JSON.stringify({b}.getBoundingClientRect())")) for b in ("newsBox", "weatherBox"))
-        assert wx["top"] < 60 and news["top"] >= wx["bottom"], "both at the top: the headline just below the weather"
+        assert p.eval(RECT % "newsBox")[1] < 60
+        p.eval("out.settings.now_at = out.settings.days_at = 'top'; drawWeather()")
+        news, wx = p.eval(RECT % "newsBox"), p.eval(RECT % "places.top")
+        assert wx[1] < 60 and news[1] >= wx[3], "both at the top: the headline just below the weather"
+    finally:
+        p.close()
+
+
+def test_each_part_goes_in_its_own_place_with_its_own_background(tmp_path):
+    # Ben, 28 Dec 2026: "we need to be able to offer some decent organisation options", "each element needs the option of a background"
+    p = show_page(tmp_path, (400, 300), now_at="left", days_at="right", rain_at="top", tides_at="left",
+                  now_back="panel", days_back="fade", rain_back="none", tides_back="panel")
+    try:
+        p.wait_for(ON % "weather", 5)
+        assert [p.eval(PARTS_AT % at) for at in ("left", "right", "top", "bottom")] == [["now", "tides"], ["days"], ["rain"], []]
+        assert p.eval(SHOWN) == ["left", "right", "top"]
+        assert p.eval("Object.keys(edges).filter(at => edges[at].classList.contains('on'))") == ["right"], "a fade only where a part has one"
+        assert p.eval("weatherBox.querySelectorAll('.part.panel').length") == 2
+        assert p.eval("getComputedStyle(weatherBox.querySelector('[data-part=rain]')).backgroundColor") == "rgba(0, 0, 0, 0)"
+        tide = p.eval("weatherBox.querySelector('[data-part=tides]').innerText").split()
+        assert tide == ["TIDES", "High", "2:14", "pm", "Low", "8:40", "pm", "Coming", "in", "now"]
+        p.eval(KEY % "w")
+        assert p.eval(SHOWN) == [] and p.eval("document.querySelectorAll('#edges .on').length") == 0, "W takes the fades too"
+        p.eval(KEY % "w")
+        p.eval("out.weather.tides = null; drawWeather(); true")
+        assert p.eval(PARTS_AT % "left") == ["now"], "no tides away from the sea"
+        order = p.eval("[...document.body.children].map(e => e.id).filter(i => ['edges', 'shade', 'frame', 'caption', 'weather'].includes(i))")
+        assert order == ["edges", "shade", "frame", "caption", "weather"], "the fades go under the border and the date"
+    finally:
+        p.close()
+
+
+@pytest.mark.parametrize("band", (False, True))
+def test_nothing_runs_off_the_screen_or_over_the_date_at_the_tvs_size(tmp_path, band):
+    # the TV's page is 1280 by 720: four parts in a column or a strip only just go in
+    item = {"taken": "2022-09-25T12:00:00Z", **({"border": "christmas"} if band else {})}
+    p = show_page(tmp_path, (300, 400), item=item, **everywhere("left"), tides_at="left", weather_days="highs_lows", caption=True, borders=band)
+    inner = RECT % "places.%s.querySelector('.in')"
+    try:
+        p._call("Emulation.setDeviceMetricsOverride", width=1280, height=720, deviceScaleFactor=1, mobile=False)
+        edge_ = 31 if band else 0
+        p.eval("if (border.kind) { const k = border.kind; setBorder(''); setBorder(k); } fitOutside(300, 400); true")
+        left, top, right, bottom = p.eval(inner % "left")
+        date = p.eval(RECT % "caption")
+        assert top >= edge_ and bottom <= date[1], "the column stops above the date"
+        for at in ("top", "bottom"):
+            p.eval(f"for (const k of PARTS) out.settings[k + '_at'] = '{at}'; drawWeather(); true")
+            left, top, right, bottom = p.eval(inner % at)
+            assert left >= 20 and right <= 1260 and top >= edge_ and bottom <= 720 - edge_, at
+        date, news_ = p.eval(RECT % "caption"), p.eval(RECT % "newsBox")
+        assert date[3] <= top and news_[3] <= top, "the date and the headline step above a wide strip"
+        # a strip wide enough to reach a column pushes it down
+        p.eval("for (const k of PARTS) out.settings[k + '_at'] = 'top'; out.settings.tides_at = 'right'; drawWeather(); true")
+        assert p.eval(inner % "right")[1] >= p.eval(inner % "top")[3]
+    finally:
+        p.close()
+
+
+def test_news_in_the_centre_with_its_shade_behind_it(tmp_path):
+    p = show_page(tmp_path, (400, 300), news_at="centre")
+    try:
+        p.wait_for(ON % "news", 5)
+        for kind in ("fade", "band"):
+            p.eval(f"out.settings.news_shade = '{kind}'; placeNews(); true")
+            n, s = p.eval(RECT % "newsBox"), p.eval(RECT % "shadeBox")
+            assert p.eval("shadeBox.className") == f"{kind} centre on"
+            assert abs((n[1] + n[3]) / 2 - 540) < 4 and abs((s[1] + s[3]) / 2 - 540) < 4 and s[1] < n[1] and s[3] > n[3]
     finally:
         p.close()
 
@@ -462,7 +559,7 @@ def test_in_prints_the_column_goes_once_a_print_lands_in_it(tmp_path):
         assert not p.eval(ON % "weather")
         p.eval("prints.pop(); printsFit(); true")  # gone off the table: back
         assert p.eval(ON % "weather")
-        p.eval("out.settings.weather_at = 'left'; prints.push({rect: {l: 240, t: 0, r: 500, b: 200}}); printsFit(); true")
-        assert not p.eval(ON % "weather"), "on the left too"
+        p.eval("out.settings.now_at = 'left'; prints.push({rect: {l: 240, t: 0, r: 500, b: 200}}); printsFit(); true")
+        assert p.eval(SHOWN) == ["right"], "each side by itself"
     finally:
         p.close()

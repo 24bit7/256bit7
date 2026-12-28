@@ -125,11 +125,12 @@
   #help { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); color: var(--dim); font-size: 13px;
     background: var(--bar); padding: 6px 12px; border-radius: 8px; transition: opacity 400ms ease; }
   #help.hidden { opacity: 0; }
-  /* The weather and the news (Ben, 25 Dec 2026). Left and right: a column in the photo's border.
-     Top and bottom: a strip over the photo, centred. Highs in the rain chart's blue. */
-  #weather, #news { position: fixed; pointer-events: none; opacity: 0; transition: opacity 600ms ease;
+  /* The weather and the news (Ben, 25 Dec 2026). Each part of the weather goes left, right, top or bottom
+     (28 Dec 2026): a column in the photo's border, or a strip over the photo, centred. Parts in the same
+     place line up in one box, scaled down if they'd run out of screen. Highs in the rain chart's blue. */
+  #weather .wx, #news { position: fixed; pointer-events: none; opacity: 0; transition: opacity 600ms ease;
     text-shadow: 0 1px 3px rgba(0, 0, 0, .9), 0 0 18px rgba(0, 0, 0, .6); }
-  #weather.on, #news.on { opacity: 1; }
+  #weather .wx.on, #news.on { opacity: 1; }
   #weather svg { filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .9)); }
   #weather .hi { color: #7cc4ff; }
   #weather .dim { opacity: .7; }
@@ -142,26 +143,43 @@
   #weather .bars i.past { opacity: .35; }
   #weather .bars i.now { background: #fff; }
   #weather .labels { display: flex; justify-content: space-between; font-size: 12px; opacity: .75; margin-top: 4px; }
-  #weather.col { top: 0; bottom: 0; width: 240px; box-sizing: border-box; padding: 40px 26px; display: flex;
-    flex-direction: column; justify-content: center; align-items: center; gap: 34px; text-align: center; }
-  #weather.col > div { width: 100%; }
-  #weather.col.left { left: 0; } #weather.col.right { right: 0; }
-  #weather.col .days { display: flex; flex-direction: column; gap: 10px; }
-  #weather.col .day { display: grid; grid-template-columns: 64px 38px 70px; justify-content: center; align-items: center; font-size: 18px; }
-  #weather.col .day > span:first-child { text-align: left; }
-  #weather.col .day .hl { text-align: right; }
-  #weather.col .day svg { width: 30px; height: 30px; justify-self: center; }
+  #weather .tide { display: grid; grid-template-columns: 22px 1fr auto; gap: 4px; align-items: center; font-size: 18px; margin-bottom: 6px; text-align: left; }
+  #weather .tide svg { width: 16px; height: 16px; }
+  #weather .sea { font-size: 15px; opacity: .8; }
   #weather .day.today { font-weight: 600; }
-  #weather.strip { left: 50%; transform: translateX(-50%); display: flex; align-items: flex-end; gap: 40px; }
-  #weather.strip.bottom { bottom: 24px; } #weather.strip.top { top: 24px; }
-  #weather.strip .rain { width: 380px; }
-  #weather.strip .now { font-size: 52px; justify-content: flex-end; }
-  #weather.strip .words { font-size: 15px; text-align: right; }
-  #weather.strip .days { display: flex; gap: 22px; align-items: flex-end; }
-  #weather.strip .day { display: flex; flex-direction: column; align-items: center; width: 66px; font-size: 18px; }
-  #weather.strip .day > span:first-child { font-size: 16px; }
-  #weather.strip .day svg { width: 38px; height: 38px; margin: 6px 0; }
-  #weather.strip h3.five { display: none; }
+  #weather .in { display: flex; flex: none; gap: 14px; }
+  #weather .part { box-sizing: border-box; padding: 14px; }
+  #weather .part.panel { background: rgba(8, 10, 16, .55); border-radius: 18px; }
+  #weather .col { top: 0; bottom: 0; width: 240px; box-sizing: border-box; padding: 0 14px; display: flex;
+    flex-direction: column; justify-content: center; align-items: center; text-align: center; }
+  #weather .col.left { left: 0; } #weather .col.right { right: 0; }
+  #weather .col .in { flex-direction: column; width: 100%; }
+  #weather .col .days { display: flex; flex-direction: column; gap: 10px; }
+  #weather .col .day { display: grid; grid-template-columns: 64px 38px 70px; justify-content: center; align-items: center; font-size: 18px; }
+  #weather .col .day > span:first-child { text-align: left; }
+  #weather .col .day .hl { text-align: right; }
+  #weather .col .day svg { width: 30px; height: 30px; justify-self: center; }
+  #weather .strip { left: 0; right: 0; display: flex; justify-content: center; }
+  #weather .strip.bottom { bottom: 24px; } #weather .strip.top { top: 24px; }
+  #weather .strip.bottom .in { transform-origin: center bottom; } #weather .strip.top .in { transform-origin: center top; }
+  #weather .strip .part { display: flex; flex-direction: column; justify-content: flex-end; padding: 12px 16px; }
+  #weather .strip .part[data-part=rain] { width: 300px; } #weather .strip .part[data-part=tides] { width: 200px; }
+  #weather .strip .now { font-size: 52px; }
+  #weather .strip .words { font-size: 15px; text-align: center; white-space: nowrap; }
+  #weather .strip .days { display: flex; gap: 22px; align-items: flex-end; }
+  #weather .strip .day { display: flex; flex-direction: column; align-items: center; width: 66px; font-size: 18px; }
+  #weather .strip .day > span:first-child { font-size: 16px; }
+  #weather .strip .day svg { width: 38px; height: 38px; margin: 6px 0; }
+  #weather .strip h3.five { display: none; }
+  /* Fade behind the weather: from the screen's edge, one for everything in that place, under the border and the date */
+  #edges div { position: fixed; pointer-events: none; opacity: 0; transition: opacity 600ms ease; }
+  #edges div.on { opacity: 1; }
+  #edges .left, #edges .right { top: 0; bottom: 0; width: 340px; }
+  #edges .left { left: 0; background: linear-gradient(to left, rgba(8,10,16,0), rgba(8,10,16,.72)); }
+  #edges .right { right: 0; background: linear-gradient(to right, rgba(8,10,16,0), rgba(8,10,16,.72)); }
+  #edges .top, #edges .bottom { left: 0; right: 0; }
+  #edges .top { top: 0; background: linear-gradient(to top, rgba(8,10,16,0), rgba(8,10,16,.72)); }
+  #edges .bottom { bottom: 0; background: linear-gradient(to bottom, rgba(8,10,16,0), rgba(8,10,16,.72)); }
   /* The headlines (Ben, 25 and 26 Dec 2026): a crawl on one line, the source's name fixed at its left. Each comes
      in at the right-hand end, crosses at a steady pace and goes under the name; the next comes on only as the
      last one is leaving (startCrawl). The line holds a zero-width space so it has a baseline to sit level on. */
@@ -177,6 +195,7 @@
   #shade.fade { left: 0; right: 0; }
   #shade.fade.bottom { background: linear-gradient(to bottom, rgba(8,10,16,0), rgba(8,10,16,.72)); }
   #shade.fade.top { background: linear-gradient(to top, rgba(8,10,16,0), rgba(8,10,16,.72)); }
+  #shade.fade.centre { background: linear-gradient(to bottom, rgba(8,10,16,0), rgba(8,10,16,.6) 35%, rgba(8,10,16,.6) 65%, rgba(8,10,16,0)); }
   #shade.band { left: 50%; transform: translateX(-50%); width: calc(100vw - 520px); height: 54px; border-radius: 27px;
     background: rgba(8,10,16,.6); filter: blur(2px);
     -webkit-mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent); }
@@ -189,7 +208,7 @@
   #frame .tw { animation: twinkle 3.6s ease-in-out infinite; will-change: opacity; }
   @keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
   .framed #caption { left: calc(var(--band) + 44px); bottom: calc(var(--band) + 18px); }
-  .framed #weather.strip.bottom { bottom: calc(var(--band) + 16px); } .framed #weather.strip.top { top: calc(var(--band) + 16px); }
+  .framed #weather .strip.bottom { bottom: calc(var(--band) + 16px); } .framed #weather .strip.top { top: calc(var(--band) + 16px); }
   .live { cursor: none; }
   .live #bar, .live #help { display: none !important; }
 </style>
@@ -198,10 +217,11 @@
 <div id="backdrop"></div>
 <div id="stage"></div>
 <div id="table"></div>
+<div id="edges"><div class="left"></div><div class="right"></div><div class="top"></div><div class="bottom"></div></div>
 <div id="shade"></div>
 <div id="frame"></div>
 <div id="caption"></div>
-<div id="weather"></div>
+<div id="weather"><div class="wx col left"></div><div class="wx col right"></div><div class="wx strip top"></div><div class="wx strip bottom"></div></div>
 <div id="news"></div>
 <div id="help">Keys: 1 to 4 pick the first effects, space pauses, left and right arrows step back and on, B backdrop, C caption, W weather, N news, F full screen</div>
 <div id="bar">
@@ -407,8 +427,8 @@ window.onerror = (msg, src, line) => note('error: ' + msg + ' at ' + line);
 
 // ---- The weather and the news (Ben, 25 Dec 2026). Python fetches them now and then (weather.py, news.py) and
 // the page asks for what's to hand: at the start, again soon after (the first fetch runs while the show starts),
-// then every minute. Left and right sit in the photo's border and hide for a photo that fills that side;
-// top and bottom sit over the photo, centred. W and N hide or show them until the show ends, and don't end it.
+// then every minute. Left and right sit in the photo's border and hide for a photo that fills that side, unless
+// weather_over says to stay; top and bottom sit over the photo, centred. W and N hide or show them until the show ends, and don't end it.
 const COLUMN = 230;  // the border a photo must leave for the column, in pixels
 const ICONS = {
   sun: '<circle cx="24" cy="24" r="8"/><path d="M24 6v4M24 38v4M6 24h4M38 24h4M11 11l3 3M34 34l3 3M11 37l3-3M34 14l3-3"/>',
@@ -420,56 +440,101 @@ const ICONS = {
   snow: '<path d="M13 31h22a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0-1 13z"/><path d="M17 36v5M14.5 38.5h5M25 36v5M22.5 38.5h5M33 36v5M30.5 38.5h5"/>',
   thunder: '<path d="M13 31h22a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0-1 13z"/><path d="M25 33l-4 6h6l-3 6"/>',
 };
-const out = { weather: null, news: null, weatherOn: true, newsOn: true, fits: true, headline: -1, settings: {} };
+const out = { weather: null, news: null, weatherOn: true, newsOn: true, fits: { left: true, right: true }, headline: -1, settings: {} };
 const weatherBox = document.getElementById('weather'), newsBox = document.getElementById('news'), shadeBox = document.getElementById('shade');
+const PARTS = ['now', 'days', 'rain', 'tides'];  // in the order they line up in a place
+const places = {}, edges = {};
+for (const at of ['left', 'right', 'top', 'bottom']) { places[at] = weatherBox.querySelector('.' + at); edges[at] = document.querySelector('#edges .' + at); }
 function icon(name) {
   return `<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.cloud}</svg>`;
 }
 function esc(t) { return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
-function weatherHtml(w, s) {
+function weatherParts(w, s) {
   const lows = s.weather_days === 'highs_lows';
-  const now = `<div><div class="now">${icon(w.now.icon)}${w.now.temp}°</div><div class="words">${esc(w.now.words)}</div></div>`;
-  const days = `<div><h3 class="five">Five days</h3><div class="days">${w.days.map(d =>
-    `<div class="day${d.name === 'Today' ? ' today' : ''}"><span>${esc(d.name)}</span>${icon(d.icon)}` +
-    `<span class="hl"><span class="hi">${d.high}°</span>${lows ? ` <span class="dim">${d.low}°</span>` : ''}</span></div>`).join('')}</div></div>`;
-  const hours = w.rain.hours;  // 7 am to 10 pm (weather.FIRST_HOUR, LAST_HOUR)
-  const rain = s.rain_chart === false ? '' : `<div class="rain"><h3>${esc(w.rain.label)}</h3><div class="bars">${hours.map(([h, c]) =>
-    `<i class="${w.rain.now === null ? '' : h < w.rain.now ? 'past' : h === w.rain.now ? 'now' : ''}" style="height:${Math.max(3, c)}%"></i>`).join('')}</div>` +
-    '<div class="labels"><span>7 am</span><span>12</span><span>5 pm</span><span>10</span></div></div>';
-  return (s.weather_at === 'top' || s.weather_at === 'bottom') ? rain + now + days : now + days + rain;
-}
-function drawWeather() {
-  const s = out.settings, w = out.weather;
-  const at = s.weather_at || 'right', strip = at === 'top' || at === 'bottom';
-  weatherBox.className = (strip ? 'strip ' : 'col ') + at;
-  let drawn = false;
-  if (s.weather && w) {
-    try { weatherBox.innerHTML = weatherHtml(w, s); drawn = true; } catch (e) { note('weather not drawn: ' + e); }
+  const parts = {
+    now: `<div class="now">${icon(w.now.icon)}${w.now.temp}°</div><div class="words">${esc(w.now.words)}</div>`,
+    days: `<h3 class="five">Five days</h3><div class="days">${w.days.map(d =>
+      `<div class="day${d.name === 'Today' ? ' today' : ''}"><span>${esc(d.name)}</span>${icon(d.icon)}` +
+      `<span class="hl"><span class="hi">${d.high}°</span>${lows ? ` <span class="dim">${d.low}°</span>` : ''}</span></div>`).join('')}</div>`,
+    // 7 am to 10 pm (weather.FIRST_HOUR, LAST_HOUR)
+    rain: `<h3>${esc(w.rain.label)}</h3><div class="bars">${w.rain.hours.map(([h, c]) =>
+      `<i class="${w.rain.now === null ? '' : h < w.rain.now ? 'past' : h === w.rain.now ? 'now' : ''}" style="height:${Math.max(3, c)}%"></i>`).join('')}</div>` +
+      '<div class="labels"><span>7 am</span><span>12</span><span>5 pm</span><span>10</span></div>',
+  };
+  if (w.tides) {  // Ben, 28 Dec 2026: the next two; none away from the sea
+    parts.tides = `<h3>Tides</h3>${w.tides.next.map(([kind, when]) => { const up = kind === 'High';
+      return `<div class="tide"><svg viewBox="0 0 20 20" fill="${up ? '#7cc4ff' : '#fff'}"><path d="${up ? 'M10 3l7 12H3z' : 'M10 17L3 5h14z'}"/></svg>` +
+        `<span${up ? ' class="hi"' : ''}>${kind}</span><span>${esc(when)}</span></div>`; }).join('')}` +
+      `<div class="sea">${w.tides.coming_in ? 'Coming in' : 'Going out'} now</div>`;
   }
-  const on = drawn && out.weatherOn && (strip || out.fits);
-  weatherBox.classList.toggle('on', on);
-  placeNews();
+  return parts;
 }
+function partsAt(at) { return [...places[at].querySelectorAll('.part')]; }
+function shownAt(at) { return places[at].classList.contains('on'); }
+function screenEdge() { return border.kind ? border.band + 16 : 26; }  // where a strip starts
+function shrink(at, room, across) {
+  // the box's parts, made smaller if they need more than `room` pixels; the height or width they end up with
+  const inner = places[at].querySelector('.in'); if (!inner) return 0;
+  const need = across ? inner.offsetWidth : inner.offsetHeight, by = Math.min(1, room / Math.max(1, need));
+  inner.style.transform = by < 1 ? `scale(${by.toFixed(3)})` : '';
+  return Math.ceil(inner.offsetHeight * by);
+}
+const strips = { top: 0, bottom: 0 };  // how tall each strip is, nought when it isn't showing
+function drawWeather() {
+  const s = out.settings, w = out.weather, W = window.innerWidth, H = window.innerHeight;
+  let parts = null;
+  if (s.weather && w) try { parts = weatherParts(w, s); } catch (e) { note('weather not drawn: ' + e); }
+  for (const at of ['top', 'bottom', 'left', 'right']) {
+    const mine = parts ? PARTS.filter(k => parts[k] && s[k + '_at'] === at) : [], strip = at in strips;
+    if (parts) places[at].innerHTML = mine.length ? `<div class="in">${mine.map(k =>
+      `<div class="part ${['fade', 'panel', 'none'].includes(s[k + '_back']) ? s[k + '_back'] : 'fade'}" data-part="${k}">${parts[k]}</div>`).join('')}</div>` : '';
+    const on = mine.length > 0 && out.weatherOn && (strip || !!s.weather_over || out.fits[at]);
+    places[at].classList.toggle('on', on);
+    if (strip) { const tall = shrink(at, W - 48, true); strips[at] = on ? tall : 0; }
+  }
+  weatherBox.classList.toggle('on', Object.keys(places).some(shownAt));
+  placeNews();
+  // the columns keep clear of a border, of a strip wide enough to reach them, and on the left of the date
+  const pad = border.kind ? border.band + 10 : 24;
+  for (const at of ['left', 'right']) {
+    const clear = edge => {
+      const inner = strips[edge] && places[edge].querySelector('.in');
+      return inner && (W - Math.min(W - 48, inner.offsetWidth)) / 2 < 250 ? screenEdge() + strips[edge] + 10 : pad;
+    };
+    const top = clear('top'), foot = Math.max(clear('bottom'), at === 'left' && useCaption ? dateFoot() + 34 : 0);
+    places[at].style.paddingTop = top + 'px'; places[at].style.paddingBottom = foot + 'px';
+    shrink(at, H - top - foot, false);
+  }
+}
+function dateFoot() { return parseFloat(getComputedStyle(caption).bottom) || 28; }
 function placeNews() {
   const s = out.settings, list = out.news && out.news.headlines;
   const on = !!(s.news && list && list.length && out.newsOn);
-  const at = s.news_at === 'top' ? 'top' : 'bottom';
+  const at = ['top', 'centre'].includes(s.news_at) ? s.news_at : 'bottom';
   // with the weather's strip at the same edge, the headline sits just inside it
-  const strip = weatherBox.classList.contains('on') && weatherBox.classList.contains(at) && weatherBox.classList.contains('strip');
   // level with the date (#caption, twenty-eight up, Ben, 26 Dec 2026), and inside a border when there is one
-  const edge = border.kind ? border.band + 16 : 26;
-  const gap = strip ? weatherBox.offsetHeight + edge + 18 : edge + 2;
-  newsBox.style.top = at === 'top' ? gap + 'px' : 'auto';
+  const inside = edge => strips[edge] ? strips[edge] + screenEdge() + 18 : screenEdge() + 2;
+  const gap = at === 'centre' ? 0 : inside(at);
+  newsBox.style.top = at === 'top' ? gap + 'px' : at === 'centre' ? 'calc(50% - 14px)' : 'auto';
   newsBox.style.bottom = at === 'bottom' ? gap + 'px' : 'auto';
   newsBox.classList.toggle('on', on);
   // the shade: a fade from the edge reaching a little past the line, or a band centred on it
   const shade = ['fade', 'band'].includes(s.news_shade) ? s.news_shade : s.news_shade === 'none' ? '' : 'fade';
   shadeBox.className = shade ? shade + ' ' + at : '';
   const edgeAt = shade === 'fade' ? 0 : gap - 12;
-  shadeBox.style.height = shade === 'fade' ? gap + 120 + 'px' : '';
-  shadeBox.style.top = at === 'top' ? edgeAt + 'px' : 'auto';
+  shadeBox.style.height = shade === 'fade' ? (at === 'centre' ? 140 : gap + 120) + 'px' : '';
+  shadeBox.style.top = at === 'top' ? edgeAt + 'px' : at === 'centre' ? `calc(50% - ${shade === 'fade' ? 70 : 27}px)` : 'auto';
   shadeBox.style.bottom = at === 'bottom' ? edgeAt + 'px' : 'auto';
   shadeBox.classList.toggle('on', on && !!shade);
+  // a strip along the bottom wide enough to reach the date lifts it above
+  const low = strips.bottom && places.bottom.querySelector('.in');
+  caption.style.bottom = low && (window.innerWidth - Math.min(window.innerWidth - 48, low.offsetWidth)) / 2 < 330 ? inside('bottom') + 'px' : '';
+  // the weather's own fades; the news's, at the same edge, already covers the strip
+  for (const edge of Object.keys(edges)) {
+    const mine = shownAt(edge) && partsAt(edge).some(p => p.classList.contains('fade'));
+    if (edge in strips && strips[edge]) edges[edge].style.height = strips[edge] + screenEdge() + 90 + 'px';
+    edges[edge].classList.toggle('on', mine && !(on && shade === 'fade' && at === edge));
+  }
 }
 const CRAWL = { speed: 75, fade: 28 };  // pixels a second; the soft fade at each end, in pixels
 let crawl = null;
@@ -524,15 +589,16 @@ function fitOutside(w, h) {
   // a photo that fills the side the column is on hides it; Prints (w 0) always has room
   const W = window.innerWidth, H = window.innerHeight;
   const shown = w && h ? Math.min(W, w * H / h) : 0;
-  out.fits = !w || (W - shown) / 2 >= COLUMN;
+  const room = !w || (W - shown) / 2 >= COLUMN;
+  out.fits = { left: room, right: room };
   drawWeather();
 }
 // Prints (Ben, 25 Dec 2026: "the weather needs to disappear once it's in the way"): the pile spreads over the
 // whole table, so the column has room only until a print lands in its strip. Twenty pixels spare for the tilt.
 const TILT = 20;
 function printsFit() {
-  const W = window.innerWidth, at = out.settings.weather_at || 'right';
-  out.fits = !prints.some(p => p.rect && (at === 'left' ? p.rect.l < COLUMN + TILT : at === 'right' ? p.rect.r > W - COLUMN - TILT : false));
+  const W = window.innerWidth;
+  out.fits = { left: !prints.some(p => p.rect && p.rect.l < COLUMN + TILT), right: !prints.some(p => p.rect && p.rect.r > W - COLUMN - TILT) };
   drawWeather();
 }
 async function fetchOutside() {
