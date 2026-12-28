@@ -417,6 +417,10 @@ def test_the_sizes_scale_the_weather_and_the_news_apart_and_keep_the_date_level(
             p.eval(f"out.settings.weather_size = '{size}'; drawWeather(); true")
             assert abs(p.eval(tall) - big * by) < .6
             assert p.eval("getComputedStyle(newsBox).fontSize") == "22px", "the news has its own"
+        pace = "(() => { stopCrawl(); startCrawl(); const l = newsBox.querySelector('.line'), i = l.querySelector('.item'); return (l.clientWidth + i.offsetWidth) / i.getAnimations()[0].effect.getTiming().duration * 1000; })()"
+        assert abs(p.eval(pace) - 75) < .1
+        p.eval("out.settings.news_size = 'small'; placeNews(); true")
+        assert abs(p.eval(pace) - 75 * .67) < .1, "smaller words crawl slower, to read at the same pace"
         for size, font in (("small", 14.74), ("medium", 18.48), ("large", 22)):
             for side in ("left", "right"):
                 p.eval(f"Object.assign(out.settings, {{news_size: '{size}', weather_size: '{size}', caption_at: '{side}'}}); drawWeather(); true")
@@ -476,9 +480,13 @@ def test_headlines_crawl_in_from_the_right_one_at_a_time_and_leave_under_the_nam
         assert text == "First story here" and left >= line_right - 20, "comes in from off the right-hand end"
         assert p.eval("newsBox.querySelector('.src').textContent") == "Sky News"
         at = p.eval(name)
-        a = p.eval(CRAWL)[0][1]; p.eval("new Promise(r => setTimeout(r, 500))"); b = p.eval(CRAWL)[0][1]
-        p.eval("new Promise(r => setTimeout(r, 500))"); c = p.eval(CRAWL)[0][1]
-        assert 120 < a - b < 180 and 120 < b - c < 180 and abs((a - b) - (b - c)) < 25, "a steady pace, leftwards"
+        # where it is against the animation's own clock: a busy PC starts it late or reads it late (28 Dec 2026)
+        where = "(() => { const i = newsBox.querySelector('.item'), a = i.getAnimations()[0]; return [i.getBoundingClientRect().left, a.currentTime]; })()"
+        seen = []
+        for _ in range(3):
+            seen.append(p.eval(where)); p.eval("new Promise(r => setTimeout(r, 500))")
+        for (x1, t1), (x2, t2) in zip(seen, seen[1:]):
+            assert t2 > t1 and abs((x1 - x2) - (t2 - t1) * .3) < 6, ("a steady pace, leftwards: three hundred pixels a second", seen)
         p.eval("nextHeadline(); nextHeadline(); true")
         assert len(p.eval(CRAWL)) == 1 and p.eval(CRAWL)[0][0] == "First story here", "a new photo doesn't restart it"
         def arrives(text):
