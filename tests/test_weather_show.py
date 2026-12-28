@@ -27,6 +27,9 @@ def test_weather_and_news_are_on_by_default_highs_only_on_the_right_and_news_at_
     assert (s["weather_days"], s["news_at"]) == ("highs", "bottom")
     assert [s[f"{k}_at"] for k in settings_mod.WEATHER_PARTS] == ["right", "right", "right", "off"], "tides off (Ben, 28 Dec 2026)"
     assert {s[f"{k}_back"] for k in settings_mod.WEATHER_PARTS} == {"fade"}
+    assert (s["weather_size"], s["news_size"], s["caption_at"]) == ("large", "large", "left"), "as it was before there was a choice"
+    s = clean_flat({"weather_size": "huge", "news_size": "small", "caption_at": "middle"})
+    assert (s["weather_size"], s["news_size"], s["caption_at"]) == ("large", "small", "left")
     assert (s["town"], s["place"], s["units"]) == ("", None, "")
 
 
@@ -180,10 +183,13 @@ def test_the_settings_page_saves_the_weather_and_news_and_finds_the_town(setting
     assert p.eval("flatValues().units") == "celsius", "clicked: kept"
     # the other choices
     p.eval("""window.pick = (id, v) => { const x = document.getElementById(id); x.value = v; x.dispatchEvent(new Event('change')); };
-              pick('daysAt', 'top'); pick('daysBack', 'panel'); pick('rainAt', 'off'); pick('tidesAt', 'left'); document.querySelector('#weatherOver [data-over=show]').click(); document.querySelector('#weatherDays [data-days=highs_lows]').click();
+              pick('daysAt', 'top'); pick('daysBack', 'panel'); pick('rainAt', 'off'); pick('tidesAt', 'left'); document.querySelector('#weatherOver [data-over=show]').click();
+              for (const b of ['#weatherSize [data-size=small]', '#newsSize [data-size=medium]', '#captionAt [data-at=right]']) document.querySelector(b).click();
+              document.querySelector('#weatherDays [data-days=highs_lows]').click();
               document.querySelector('#newsAt [data-at=centre]').click(); true""")
     v = p.eval("flatValues()")
     assert (v["weather_days"], v["news_at"], v["weather_over"]) == ("highs_lows", "centre", True)
+    assert (v["weather_size"], v["news_size"], v["caption_at"]) == ("small", "medium", "right")
     assert [v[f"{k}_at"] for k in settings_mod.WEATHER_PARTS] == ["right", "top", "off", "left"]
     assert [v[f"{k}_back"] for k in settings_mod.WEATHER_PARTS] == ["fade", "panel", "fade", "fade"]
     assert clean_flat(v) == {**clean_flat({}), **v}, "every choice on the page is one settings.py keeps"
@@ -365,6 +371,62 @@ def test_nothing_runs_off_the_screen_or_over_the_date_at_the_tvs_size(tmp_path, 
         # a strip wide enough to reach a column pushes it down
         p.eval("for (const k of PARTS) out.settings[k + '_at'] = 'top'; out.settings.tides_at = 'right'; drawWeather(); true")
         assert p.eval(inner % "right")[1] >= p.eval(inner % "top")[3]
+    finally:
+        p.close()
+
+
+def at_the_tvs_size(p):
+    p._call("Emulation.setDeviceMetricsOverride", width=1280, height=720, deviceScaleFactor=1, mobile=False)
+    p.eval("if (border.kind) { const k = border.kind; setBorder(''); setBorder(k); } fitOutside(400, 300); true")
+
+
+@pytest.mark.parametrize("band", (False, True))
+def test_small_fits_everything_on_the_right_of_a_landscape_photo_with_the_date_under_it(tmp_path, band):
+    # Ben, 28 Dec 2026: "a version of this where I can have everything on the right hand side (excluding the news)"
+    item = {"taken": "2022-09-28T12:00:00Z", **({"border": "christmas"} if band else {})}
+    p = show_page(tmp_path, (400, 300), item=item, **everywhere("right"), tides_at="right", weather_size="small",
+                  caption=True, caption_at="right", borders=band)
+    try:
+        at_the_tvs_size(p)  # 1280 by 720: a four by three photo ends at 1120
+        assert p.eval(SHOWN) == ["right"] and p.eval(PARTS_AT % "right") == ["now", "days", "rain", "tides"]
+        edge_ = 31 if band else 0
+        left, top, right, bottom = p.eval(RECT % "places.right.querySelector('.bars')")
+        assert left >= 1120 and right <= 1280 - edge_, "its words touch neither the photo nor the border"
+        date = p.eval(RECT % "caption")
+        column = p.eval(RECT % "places.right.querySelector('.in')")
+        assert column[1] >= edge_ and column[3] <= date[1], "all of it above the date"
+        if not band:
+            assert date[0] >= 1115 and date[2] <= 1280 and abs((date[0] + date[2]) / 2 - (column[0] + column[2]) / 2) < 2, "centred under the column"
+        for size in ("medium", "large"):
+            p.eval(f"out.settings.weather_size = '{size}'; fitOutside(400, 300); true")
+            assert p.eval(SHOWN) == [], "too wide to sit beside it"
+            p.eval("fitOutside(300, 400); true")
+            assert p.eval(SHOWN) == ["right"] and p.eval(RECT % "places.right.querySelector('.in')")[2] <= 1280
+            assert p.eval(RECT % "places.right.querySelector('.bars')")[2] <= 1280 - edge_
+    finally:
+        p.close()
+
+
+def test_the_sizes_scale_the_weather_and_the_news_apart_and_keep_the_date_level(tmp_path):
+    p = show_page(tmp_path, (400, 300), item={"taken": "2022-09-28T12:00:00Z"}, caption=True)
+    tall = "places.right.querySelector('.bars').getBoundingClientRect().height"
+    try:
+        p.wait_for("!!newsBox.querySelector('.item')", 5)
+        big = p.eval(tall)
+        for size, by in (("small", .67), ("medium", .84), ("large", 1)):
+            p.eval(f"out.settings.weather_size = '{size}'; drawWeather(); true")
+            assert abs(p.eval(tall) - big * by) < .6
+            assert p.eval("getComputedStyle(newsBox).fontSize") == "22px", "the news has its own"
+        for size, font in (("small", 14.74), ("medium", 18.48), ("large", 22)):
+            for side in ("left", "right"):
+                p.eval(f"Object.assign(out.settings, {{news_size: '{size}', weather_size: '{size}', caption_at: '{side}'}}); drawWeather(); true")
+                assert abs(float(p.eval("getComputedStyle(newsBox).fontSize")[:-2]) - font) < .1
+                date, line = p.eval(f"{BASELINE}(caption)"), p.eval(f"{BASELINE}(newsBox.querySelector('.item'))")
+                assert abs(date - line) < 1, (size, side, date, line)
+        p.eval("for (const k of PARTS) out.settings[k + '_at'] = 'bottom'; out.settings.weather_size = 'small'; drawWeather(); true")
+        strip = p.eval(RECT % "places.bottom.querySelector('.in')")
+        assert abs(strip[3] - (1080 - 24)) < 2 and abs((strip[0] + strip[2]) / 2 - 960) < 2, "a smaller strip stays centred at the bottom"
+        assert p.eval(RECT % "newsBox")[3] <= strip[1]
     finally:
         p.close()
 

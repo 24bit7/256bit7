@@ -43,13 +43,13 @@ import rules as rules_mod
 
 EFFECTS = ("fade", "slide", "drift", "prints", "wipe", "split", "clock", "zoom", "cube", "flip", "doors", "blinds", "checkerboard")
 SHOW = ("everything", "people", "people_and_scenery")
-FLAT_DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption": True, "show": "everything",
+FLAT_DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption": True, "caption_at": "left", "show": "everything",
             "source": False, "sources": {}, "on_this_day": False, "otd_every": 7, "otd_linger": 15,
             "birthdays": {}, "text_size": 0.8, "rules": [rules_mod.rule_to_dict(r) for r in rules_mod.DEFAULT_RULES],
-            "weather": True, "weather_days": "highs", "weather_over": False,
+            "weather": True, "weather_days": "highs", "weather_over": False, "weather_size": "large",
             "now_at": "right", "days_at": "right", "rain_at": "right", "tides_at": "off",
             "now_back": "fade", "days_back": "fade", "rain_back": "fade", "tides_back": "fade",
-            "news": True, "news_from": [news_mod.DEFAULT], "news_at": "bottom", "news_shade": "fade",
+            "news": True, "news_from": [news_mod.DEFAULT], "news_at": "bottom", "news_shade": "fade", "news_size": "large",
             "news_skips": news_mod.SKIP_DEFAULTS, "borders": False, "town": "", "place": None, "units": ""}
 SHOW_NAMES = {"everything": "Everything", "people": "People", "people_and_scenery": "People and scenery"}
 HOLD_MIN, HOLD_MAX = 3, 120
@@ -60,6 +60,8 @@ WEATHER_PARTS = ("now", "days", "rain", "tides")
 WEATHER_AT = ("off", "left", "right", "top", "bottom")
 WEATHER_BACK = ("fade", "panel", "none")
 NEWS_AT = ("top", "centre", "bottom")
+SIZES = ("small", "medium", "large")  # large: the size before there was a choice (Ben, 28 Dec 2026)
+CAPTION_AT = ("left", "right")
 NEWS_SHADE = ("fade", "band", "none")
 SKIP_MAX, WORD_MAX = 30, 40  # news_skips: how many words a source has, and how long each
 UNITS = ("", "celsius", "fahrenheit")  # "": from the town's country (weather.units_for)
@@ -162,7 +164,7 @@ def clean_flat(raw):
             s["now_at"] = s["days_at"] = s["rain_at"] = raw["weather_at"]
         if "rain_chart" in raw and not raw["rain_chart"]:
             s["rain_at"] = "off"
-        for k, allowed in (("weather_days", WEATHER_DAYS), ("news_at", NEWS_AT), ("news_shade", NEWS_SHADE), ("units", UNITS),
+        for k, allowed in (("weather_days", WEATHER_DAYS), ("weather_size", SIZES), ("news_size", SIZES), ("caption_at", CAPTION_AT), ("news_at", NEWS_AT), ("news_shade", NEWS_SHADE), ("units", UNITS),
                            *((f"{p}_at", WEATHER_AT) for p in WEATHER_PARTS), *((f"{p}_back", WEATHER_BACK) for p in WEATHER_PARTS)):
             if raw.get(k) in allowed:
                 s[k] = raw[k]

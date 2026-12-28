@@ -109,6 +109,8 @@
     text-shadow: 0 1px 3px rgba(0, 0, 0, .9), 0 0 18px rgba(0, 0, 0, .6); opacity: 0;
     transition: opacity 600ms ease; pointer-events: none; }
   #caption.on { opacity: 1; }
+  /* On the right (Ben, 28 Dec 2026): centred under the weather's column, whose width and size placeNews gives it */
+  #caption.right { left: auto; right: 0; box-sizing: border-box; padding: 0 14px; text-align: center; }
   .prints #caption { display: none; }
 
   #bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
@@ -184,7 +186,7 @@
      in at the right-hand end, crosses at a steady pace and goes under the name; the next comes on only as the
      last one is leaving (startCrawl). The line holds a zero-width space so it has a baseline to sit level on. */
   #news { left: 50%; transform: translateX(-50%); width: calc(100vw - 640px); display: flex; align-items: baseline;
-    line-height: 1.3; font-size: 22px; letter-spacing: .01em; bottom: 26px; white-space: nowrap; }
+    line-height: 1.3; font-size: calc(22px * var(--z, 1)); letter-spacing: .01em; bottom: 26px; white-space: nowrap; }
   #news .line { flex: 1; min-width: 0; overflow: hidden; position: relative;
     -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent);
     mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent); }
@@ -199,7 +201,7 @@
   #shade.band { left: 50%; transform: translateX(-50%); width: calc(100vw - 520px); height: 54px; border-radius: 27px;
     background: rgba(8,10,16,.6); filter: blur(2px);
     -webkit-mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent); }
-  #news .src { flex: none; text-align: right; transition: opacity 300ms ease; font-size: 15px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: .75; margin-right: 12px; }
+  #news .src { flex: none; text-align: right; transition: opacity 300ms ease; font-size: calc(15px * var(--z, 1)); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; opacity: .75; margin-right: 12px; }
   /* Borders (Ben, 25 Dec 2026): round the whole screen on a rule's days or a birthday, under the
      weather and the news, while the Borders setting is on. The date and the headline step inside. */
   #frame { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1200ms ease; }
@@ -208,6 +210,7 @@
   #frame .tw { animation: twinkle 3.6s ease-in-out infinite; will-change: opacity; }
   @keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
   .framed #caption { left: calc(var(--band) + 44px); bottom: calc(var(--band) + 18px); }
+  .framed #caption.right { left: auto; right: calc(var(--band) + 44px); padding: 0; }
   .framed #weather .strip.bottom { bottom: calc(var(--band) + 16px); } .framed #weather .strip.top { top: calc(var(--band) + 16px); }
   .live { cursor: none; }
   .live #bar, .live #help { display: none !important; }
@@ -429,7 +432,15 @@ window.onerror = (msg, src, line) => note('error: ' + msg + ' at ' + line);
 // the page asks for what's to hand: at the start, again soon after (the first fetch runs while the show starts),
 // then every minute. Left and right sit in the photo's border and hide for a photo that fills that side, unless
 // weather_over says to stay; top and bottom sit over the photo, centred. W and N hide or show them until the show ends, and don't end it.
-const COLUMN = 230;  // the border a photo must leave for the column, in pixels
+const COLUMN = 230;  // the border a photo must leave for the column at its large size, in pixels
+// Ben, 28 Dec 2026: "maybe what we have is large". Small is as big as goes beside a four by three photo on the TV
+const SIZES = { small: .67, medium: .84, large: 1 };
+function sizeOf(name) { return SIZES[name] || 1; }
+function columnIn(z) { return border.kind ? Math.max(0, border.band + 4 - 28 * z) : 0; }  // so its words clear a border
+function columnRoom() {
+  const z = sizeOf(out.settings.weather_size);
+  return Math.max(COLUMN * z, border.kind ? border.band + 4 + 184 * z : 0);
+}
 const ICONS = {
   sun: '<circle cx="24" cy="24" r="8"/><path d="M24 6v4M24 38v4M6 24h4M38 24h4M11 11l3 3M34 34l3 3M11 37l3-3M34 14l3-3"/>',
   moon: '<path d="M30 8a16 16 0 1 0 11 27A13 13 0 0 1 30 8z"/>',
@@ -473,12 +484,14 @@ function partsAt(at) { return [...places[at].querySelectorAll('.part')]; }
 function shownAt(at) { return places[at].classList.contains('on'); }
 function screenEdge() { return border.kind ? border.band + 16 : 26; }  // where a strip starts
 function shrink(at, room, across) {
-  // the box's parts, made smaller if they need more than `room` pixels; the height or width they end up with
+  // the box's parts at the chosen size, or smaller if they need more than `room` pixels; the height they end up with
   const inner = places[at].querySelector('.in'); if (!inner) return 0;
-  const need = across ? inner.offsetWidth : inner.offsetHeight, by = Math.min(1, room / Math.max(1, need));
+  const need = across ? inner.offsetWidth : inner.offsetHeight, by = Math.min(sizeOf(out.settings.weather_size), room / Math.max(1, need));
   inner.style.transform = by < 1 ? `scale(${by.toFixed(3)})` : '';
+  if (across) margins[at] = (window.innerWidth - inner.offsetWidth * by) / 2;
   return Math.ceil(inner.offsetHeight * by);
 }
+const margins = { top: 0, bottom: 0 };  // the clear space at each end of a strip
 const strips = { top: 0, bottom: 0 };  // how tall each strip is, nought when it isn't showing
 function drawWeather() {
   const s = out.settings, w = out.weather, W = window.innerWidth, H = window.innerHeight;
@@ -494,16 +507,16 @@ function drawWeather() {
   }
   weatherBox.classList.toggle('on', Object.keys(places).some(shownAt));
   placeNews();
-  // the columns keep clear of a border, of a strip wide enough to reach them, and on the left of the date
+  // the columns keep clear of a border, of a strip wide enough to reach them, and of the date on their side
+  const z = sizeOf(s.weather_size), dateAt = s.caption_at === 'right' ? 'right' : 'left';
   const pad = border.kind ? border.band + 10 : 24;
   for (const at of ['left', 'right']) {
-    const clear = edge => {
-      const inner = strips[edge] && places[edge].querySelector('.in');
-      return inner && (W - Math.min(W - 48, inner.offsetWidth)) / 2 < 250 ? screenEdge() + strips[edge] + 10 : pad;
-    };
-    const top = clear('top'), foot = Math.max(clear('bottom'), at === 'left' && useCaption ? dateFoot() + 34 : 0);
+    const clear = edge => strips[edge] && margins[edge] < 20 + columnRoom() ? screenEdge() + strips[edge] + 10 : pad;
+    const top = clear('top'), foot = Math.max(clear('bottom'), at === dateAt && useCaption ? dateFoot() + 34 : 0);
     places[at].style.paddingTop = top + 'px'; places[at].style.paddingBottom = foot + 'px';
     shrink(at, H - top - foot, false);
+    places[at].style[at] = columnIn(z) - 120 * (1 - z) + 'px';  // scaled about its middle, so brought back to the edge
+    edges[at].style.width = 340 * z + columnIn(z) + 'px';
   }
 }
 function dateFoot() { return parseFloat(getComputedStyle(caption).bottom) || 28; }
@@ -515,20 +528,30 @@ function placeNews() {
   // level with the date (#caption, twenty-eight up, Ben, 26 Dec 2026), and inside a border when there is one
   const inside = edge => strips[edge] ? strips[edge] + screenEdge() + 18 : screenEdge() + 2;
   const gap = at === 'centre' ? 0 : inside(at);
-  newsBox.style.top = at === 'top' ? gap + 'px' : at === 'centre' ? 'calc(50% - 14px)' : 'auto';
+  const z = sizeOf(s.news_size);
+  newsBox.style.setProperty('--z', z);
+  const level = at === 'bottom' ? .236 * 22 * (1 - z) : 0;  // smaller words sit on the same line as the date
+  newsBox.style.marginBottom = level + 'px';
+  newsBox.style.top = at === 'top' ? gap + 'px' : at === 'centre' ? `calc(50% - ${14 * z}px)` : 'auto';
   newsBox.style.bottom = at === 'bottom' ? gap + 'px' : 'auto';
   newsBox.classList.toggle('on', on);
   // the shade: a fade from the edge reaching a little past the line, or a band centred on it
   const shade = ['fade', 'band'].includes(s.news_shade) ? s.news_shade : s.news_shade === 'none' ? '' : 'fade';
   shadeBox.className = shade ? shade + ' ' + at : '';
-  const edgeAt = shade === 'fade' ? 0 : gap - 12;
-  shadeBox.style.height = shade === 'fade' ? (at === 'centre' ? 140 : gap + 120) + 'px' : '';
-  shadeBox.style.top = at === 'top' ? edgeAt + 'px' : at === 'centre' ? `calc(50% - ${shade === 'fade' ? 70 : 27}px)` : 'auto';
+  const edgeAt = shade === 'fade' ? 0 : gap + level - 12 * z;
+  shadeBox.style.height = shade === 'fade' ? (at === 'centre' ? 140 : gap + 120) + 'px' : 54 * z + 'px';
+  shadeBox.style.top = at === 'top' ? edgeAt + 'px' : at === 'centre' ? `calc(50% - ${shade === 'fade' ? 70 : 27 * z}px)` : 'auto';
   shadeBox.style.bottom = at === 'bottom' ? edgeAt + 'px' : 'auto';
   shadeBox.classList.toggle('on', on && !!shade);
+  // the date: on the right it's as wide as the weather's column, and its size when there is one there
+  const right = s.caption_at === 'right', beside = right && s.weather && PARTS.some(k => s[k + '_at'] === 'right');
+  const small = beside ? sizeOf(s.weather_size) : 1, font = Math.max(15, 20 * small);
+  caption.classList.toggle('right', right);
+  caption.style.fontSize = right ? font + 'px' : '';
+  caption.style.minWidth = right && !border.kind ? 240 * small + 'px' : '';
+  caption.style.marginBottom = right ? .251 * (20 - font) + 'px' : '';
   // a strip along the bottom wide enough to reach the date lifts it above
-  const low = strips.bottom && places.bottom.querySelector('.in');
-  caption.style.bottom = low && (window.innerWidth - Math.min(window.innerWidth - 48, low.offsetWidth)) / 2 < 330 ? inside('bottom') + 'px' : '';
+  caption.style.bottom = strips.bottom && margins.bottom < 330 ? inside('bottom') + 'px' : '';
   // the weather's own fades; the news's, at the same edge, already covers the strip
   for (const edge of Object.keys(edges)) {
     const mine = shownAt(edge) && partsAt(edge).some(p => p.classList.contains('fade'));
@@ -564,6 +587,7 @@ function startCrawl() {
   newsBox.innerHTML = `<span class="src"></span><span class="line">\u200b</span>`;
   const line = newsBox.querySelector('.line'), src = newsBox.querySelector('.src');
   crawl = { line, src, timer: null, names: '' };
+  const speed = CRAWL.speed * sizeOf(out.settings.news_size);  // the same words a minute at any size
   const send = () => {
     const list = out.news && out.news.headlines;
     if (!list || !list.length) { crawl.timer = setTimeout(send, 1000); return; }
@@ -577,9 +601,9 @@ function startCrawl() {
     line.appendChild(item);
     const W = line.clientWidth, w = item.offsetWidth;
     item.animate([{ transform: `translateX(${W}px)` }, { transform: `translateX(${-w}px)` }],
-                 { duration: (W + w) / CRAWL.speed * 1000, easing: 'linear', fill: 'forwards' }).onfinish = () => item.remove();
+                 { duration: (W + w) / speed * 1000, easing: 'linear', fill: 'forwards' }).onfinish = () => item.remove();
     // the next comes on only as this one's end reaches the fade under the name
-    crawl.timer = setTimeout(send, Math.max(0, W + w - CRAWL.fade) / CRAWL.speed * 1000);
+    crawl.timer = setTimeout(send, Math.max(0, W + w - CRAWL.fade) / speed * 1000);
   };
   send();
 }
@@ -589,7 +613,7 @@ function fitOutside(w, h) {
   // a photo that fills the side the column is on hides it; Prints (w 0) always has room
   const W = window.innerWidth, H = window.innerHeight;
   const shown = w && h ? Math.min(W, w * H / h) : 0;
-  const room = !w || (W - shown) / 2 >= COLUMN;
+  const room = !w || (W - shown) / 2 >= columnRoom();
   out.fits = { left: room, right: room };
   drawWeather();
 }
@@ -597,8 +621,8 @@ function fitOutside(w, h) {
 // whole table, so the column has room only until a print lands in its strip. Twenty pixels spare for the tilt.
 const TILT = 20;
 function printsFit() {
-  const W = window.innerWidth;
-  out.fits = { left: !prints.some(p => p.rect && p.rect.l < COLUMN + TILT), right: !prints.some(p => p.rect && p.rect.r > W - COLUMN - TILT) };
+  const W = window.innerWidth, room = columnRoom() + TILT;
+  out.fits = { left: !prints.some(p => p.rect && p.rect.l < room), right: !prints.some(p => p.rect && p.rect.r > W - room) };
   drawWeather();
 }
 async function fetchOutside() {
