@@ -105,13 +105,10 @@
   .print .note { position: absolute; left: 14px; right: 14px; bottom: 12px; color: #4a4a4a;
     font: italic 15px/1 Georgia, "Times New Roman", serif; text-align: center; }
 
-  /* The date (Ben, 28 Dec 2026): on the photo, centred at its foot, where Prints has it in the margin. placeDate
-     lifts it over the headlines, and to the foot of a photo that stops short of the screen's */
-  #caption { position: fixed; left: 50%; transform: translateX(-50%); bottom: 28px; white-space: nowrap; font-size: 20px; letter-spacing: .02em;
+  #caption { position: fixed; left: 28px; bottom: 28px; font-size: 20px; letter-spacing: .02em;
     text-shadow: 0 1px 3px rgba(0, 0, 0, .9), 0 0 18px rgba(0, 0, 0, .6); opacity: 0;
     transition: opacity 600ms ease; pointer-events: none; }
   #caption.on { opacity: 1; }
-  #caption::before { content: ""; position: absolute; z-index: -1; inset: -5px -24px; border-radius: 30px; background: rgba(8, 10, 16, .5); filter: blur(11px); }  /* so it reads on snow or sky */
   .prints #caption { display: none; }
 
   #bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
@@ -213,6 +210,7 @@
   #frame svg { position: absolute; inset: 0; width: 100%; height: 100%; }
   #frame .tw { animation: twinkle 3.6s ease-in-out infinite; will-change: opacity; }
   @keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+  .framed #caption { left: calc(var(--band) + 44px); bottom: calc(var(--band) + 18px); }
   .framed #weather .strip.bottom { bottom: calc(var(--band) + 16px); } .framed #weather .strip.top { top: calc(var(--band) + 16px); }
   .live { cursor: none; }
   .live #bar, .live #help { display: none !important; }
@@ -453,7 +451,7 @@ const ICONS = {
   snow: '<path d="M13 31h22a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0-1 13z"/><path d="M17 36v5M14.5 38.5h5M25 36v5M22.5 38.5h5M33 36v5M30.5 38.5h5"/>',
   thunder: '<path d="M13 31h22a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0-1 13z"/><path d="M25 33l-4 6h6l-3 6"/>',
 };
-const out = { weather: null, news: null, weatherOn: true, newsOn: true, fits: { left: true, right: true }, foot: 0, headline: -1, settings: {} };
+const out = { weather: null, news: null, weatherOn: true, newsOn: true, fits: { left: true, right: true }, headline: -1, settings: {} };
 const weatherBox = document.getElementById('weather'), newsBox = document.getElementById('news'), shadeBox = document.getElementById('shade');
 const PARTS = ['now', 'days', 'rain', 'wind', 'tides'];  // in the order they line up in a place
 const places = {}, edges = {};
@@ -520,33 +518,30 @@ function drawWeather() {
   }
   weatherBox.classList.toggle('on', Object.keys(places).some(shownAt));
   placeNews();
-  // the columns keep clear of a border, and of a strip wide enough to reach them
+  // the columns keep clear of a border, of a strip wide enough to reach them, and on the left of the date
   const z = sizeOf(s.weather_size);
   const pad = border.kind ? border.band + 10 : 24;
   for (const at of ['left', 'right']) {
     const clear = edge => strips[edge] && margins[edge] < 20 + columnRoom() ? screenEdge() + strips[edge] + 10 : pad;
-    const top = clear('top'), foot = clear('bottom');
+    const top = clear('top'), foot = Math.max(clear('bottom'), at === 'left' && useCaption ? dateFoot() + 34 : 0);
     places[at].style.paddingTop = top + 'px'; places[at].style.paddingBottom = foot + 'px';
     shrink(at, H - top - foot, false);
     places[at].style[at] = columnIn(z) - 120 * (1 - z) + 'px';  // scaled about its middle, so brought back to the edge
     edges[at].style.width = 340 * z + columnIn(z) + 'px';
   }
 }
-function placeDate(news) {  // `news`: how far up the headline's line reaches when it's along the bottom, or nought
-  const low = strips.bottom ? strips.bottom + screenEdge() + 18 : border.kind ? border.band + 18 : 28;
-  caption.style.bottom = Math.round(Math.max(low, news ? news + 8 : 0, out.foot + 14)) + 'px';
-}
+function dateFoot() { return parseFloat(getComputedStyle(caption).bottom) || 28; }
 function placeNews() {
   const s = out.settings, list = out.news && out.news.headlines;
   const on = !!(s.news && list && list.length && out.newsOn);
   const at = ['top', 'centre'].includes(s.news_at) ? s.news_at : 'bottom';
   // with the weather's strip at the same edge, the headline sits just inside it
-  // and inside a border when there is one
+  // level with the date (#caption, twenty-eight up, Ben, 26 Dec 2026), and inside a border when there is one
   const inside = edge => strips[edge] ? strips[edge] + screenEdge() + 18 : screenEdge() + 2;
   const gap = at === 'centre' ? 0 : inside(at);
   const z = sizeOf(s.news_size);
   newsBox.style.setProperty('--z', z);
-  const level = at === 'bottom' ? .236 * 22 * (1 - z) : 0;  // smaller words sit on the same line as large ones
+  const level = at === 'bottom' ? .236 * 22 * (1 - z) : 0;  // smaller words sit on the same line as the date
   newsBox.style.marginBottom = level + 'px';
   newsBox.style.top = at === 'top' ? gap + 'px' : at === 'centre' ? `calc(50% - ${14 * z}px)` : 'auto';
   newsBox.style.bottom = at === 'bottom' ? gap + 'px' : 'auto';
@@ -559,7 +554,8 @@ function placeNews() {
   shadeBox.style.top = at === 'top' ? edgeAt + 'px' : at === 'centre' ? `calc(50% - ${shade === 'fade' ? 70 : 27 * z}px)` : 'auto';
   shadeBox.style.bottom = at === 'bottom' ? edgeAt + 'px' : 'auto';
   shadeBox.classList.toggle('on', on && !!shade);
-  placeDate(on && at === 'bottom' ? gap + level + 22 * 1.3 * z : 0);
+  // a strip along the bottom wide enough to reach the date lifts it above
+  caption.style.bottom = strips.bottom && margins.bottom < 330 ? inside('bottom') + 'px' : '';
   // the weather's own fades; the news's, at the same edge, already covers the strip
   for (const edge of Object.keys(edges)) {
     const mine = shownAt(edge) && partsAt(edge).some(p => p.classList.contains('fade'));
@@ -623,7 +619,6 @@ function fitOutside(w, h) {
   const shown = w && h ? Math.min(W, w * H / h) : 0;
   const room = !w || (W - shown) / 2 >= columnRoom();
   out.fits = { left: room, right: room };
-  out.foot = shown ? Math.max(0, (H - shown * h / w) / 2) : 0;  // a wide photo stops short of the screen's foot
   drawWeather();
 }
 // Prints (Ben, 25 Dec 2026: "the weather needs to disappear once it's in the way"): the pile spreads over the

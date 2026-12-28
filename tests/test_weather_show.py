@@ -30,7 +30,7 @@ def test_weather_and_news_are_on_by_default_highs_only_on_the_right_and_news_at_
     assert (s["weather_size"], s["news_size"]) == ("large", "large"), "as it was before there was a choice"
     s = clean_flat({"weather_size": "huge", "news_size": "small", "caption_at": "right"})
     assert (s["weather_size"], s["news_size"]) == ("large", "small")
-    assert "caption_at" not in s, "the date is on the photo now: its left or right, for a few hours, is dropped"
+    assert "caption_at" not in s, "the date is always on the left: its left or right, for a few hours, is dropped"
     assert (s["town"], s["place"], s["units"]) == ("", None, "")
 
 
@@ -351,7 +351,7 @@ def test_each_part_goes_in_its_own_place_with_its_own_background(tmp_path):
 
 
 @pytest.mark.parametrize("band", (False, True))
-def test_nothing_runs_off_the_screen_or_over_the_news_at_the_tvs_size(tmp_path, band):
+def test_nothing_runs_off_the_screen_or_over_the_date_at_the_tvs_size(tmp_path, band):
     # the TV's page is 1280 by 720: five parts in a column or a strip only just go in
     item = {"taken": "2022-09-25T12:00:00Z", **({"border": "christmas"} if band else {})}
     p = show_page(tmp_path, (300, 400), item=item, **everywhere("left"), wind_at="left", tides_at="left", weather_days="highs_lows", caption=True, borders=band)
@@ -361,13 +361,14 @@ def test_nothing_runs_off_the_screen_or_over_the_news_at_the_tvs_size(tmp_path, 
         edge_ = 31 if band else 0
         p.eval("if (border.kind) { const k = border.kind; setBorder(''); setBorder(k); } fitOutside(300, 400); true")
         left, top, right, bottom = p.eval(inner % "left")
-        assert top >= edge_ and bottom <= 720 - edge_
+        date = p.eval(RECT % "caption")
+        assert top >= edge_ and bottom <= date[1], "the column stops above the date"
         for at in ("top", "bottom"):
             p.eval(f"for (const k of PARTS) out.settings[k + '_at'] = '{at}'; drawWeather(); true")
             left, top, right, bottom = p.eval(inner % at)
             assert left >= 20 and right <= 1260 and top >= edge_ and bottom <= 720 - edge_, at
         date, news_ = p.eval(RECT % "caption"), p.eval(RECT % "newsBox")
-        assert date[3] <= news_[1] and news_[3] <= top, "the headline steps above a strip, and the date above that"
+        assert date[3] <= top and news_[3] <= top, "the date and the headline step above a wide strip"
         # a strip wide enough to reach a column pushes it down
         p.eval("for (const k of PARTS) out.settings[k + '_at'] = 'top'; out.settings.tides_at = 'right'; drawWeather(); true")
         assert p.eval(inner % "right")[1] >= p.eval(inner % "top")[3]
@@ -381,7 +382,7 @@ def at_the_tvs_size(p):
 
 
 @pytest.mark.parametrize("band", (False, True))
-def test_small_fits_everything_on_the_right_of_a_landscape_photo_and_the_date_on_it(tmp_path, band):
+def test_small_fits_everything_on_the_right_of_a_landscape_photo_and_the_date_on_the_left(tmp_path, band):
     # Ben, 28 Dec 2026: "a version of this where I can have everything on the right hand side (excluding the news)",
     # then "date of photo needs to be separate, it's not particularly of weather"
     item = {"taken": "2022-09-28T12:00:00Z", **({"border": "christmas"} if band else {})}
@@ -396,7 +397,7 @@ def test_small_fits_everything_on_the_right_of_a_landscape_photo_and_the_date_on
         date = p.eval(RECT % "caption")
         column = p.eval(RECT % "places.right.querySelector('.in')")
         assert column[1] >= edge_ and column[3] <= 720 - edge_
-        assert date[0] > 160 and date[2] < 1120, "on the photo, clear of the weather"
+        assert date[0] == (31 + 44 if band else 28) and date[2] < 640, "in the left corner, nowhere near the weather"
         for size in ("medium", "large"):
             p.eval(f"out.settings.weather_size = '{size}'; fitOutside(400, 300); true")
             assert p.eval(SHOWN) == [], "too wide to sit beside it"
@@ -427,29 +428,7 @@ def test_the_compass_points_the_way_the_wind_blows(tmp_path):
         p.close()
 
 
-@pytest.mark.parametrize("size", ((400, 300), (300, 400), (1200, 400)))
-def test_the_date_sits_centred_at_the_foot_of_the_photo_and_over_the_headlines(tmp_path, size):
-    # Ben, 28 Dec 2026: "the position needs to match the cards option, and only appears when not a card"
-    p = show_page(tmp_path, size, item={"taken": "2022-09-28T12:00:00Z"}, caption=True)
-    foot = min(1080, 1080 - (1080 - 1920 * size[1] / size[0]) / 2)
-    try:
-        p.wait_for("out.foot !== undefined && " + ON % "caption" + " && " + ON % "news", 5)
-        p.eval(f"fitOutside{size}; true")
-        left, top, right, bottom = p.eval(RECT % "caption")
-        assert abs((left + right) / 2 - 960) < 1, "centred, as a print's is"
-        assert bottom <= foot - 10 and top > foot - 130, "on the photo, near its foot"
-        assert bottom <= p.eval(RECT % "newsBox")[1], "over the headlines, never through them"
-        assert "0.5" in p.eval("getComputedStyle(caption, '::before').backgroundColor"), "a soft shade behind it, to read on a bright sky"
-        p.eval(KEY % "n")
-        left, top, right, bottom = p.eval(RECT % "caption")
-        assert foot - 32 < bottom <= foot - 10, "no headlines: at the foot itself"
-        p.eval("body.className = 'prints live'; true")
-        assert p.eval("getComputedStyle(caption).display") == "none", "a print has its own"
-    finally:
-        p.close()
-
-
-def test_the_sizes_scale_the_weather_and_the_news_apart_and_keep_the_headline_level(tmp_path):
+def test_the_sizes_scale_the_weather_and_the_news_apart_and_keep_the_date_level(tmp_path):
     p = show_page(tmp_path, (400, 300), item={"taken": "2022-09-28T12:00:00Z"}, caption=True)
     tall = "places.right.querySelector('.bars').getBoundingClientRect().height"
     try:
@@ -463,13 +442,11 @@ def test_the_sizes_scale_the_weather_and_the_news_apart_and_keep_the_headline_le
         assert abs(p.eval(pace) - 75) < .1
         p.eval("out.settings.news_size = 'small'; placeNews(); true")
         assert abs(p.eval(pace) - 75 * .67) < .1, "smaller words crawl slower, to read at the same pace"
-        lines = []
         for size, font in (("small", 14.74), ("medium", 18.48), ("large", 22)):
             p.eval(f"Object.assign(out.settings, {{news_size: '{size}', weather_size: '{size}'}}); drawWeather(); true")
             assert abs(float(p.eval("getComputedStyle(newsBox).fontSize")[:-2]) - font) < .1
-            lines.append(p.eval(f"{BASELINE}(newsBox.querySelector('.item'))"))
-            assert p.eval(RECT % "caption")[3] <= p.eval(RECT % "newsBox")[1], "the date stays above it"
-        assert max(lines) - min(lines) < 1, lines
+            date, line = p.eval(f"{BASELINE}(caption)"), p.eval(f"{BASELINE}(newsBox.querySelector('.item'))")
+            assert abs(date - line) < 1, (size, date, line)
         p.eval("for (const k of PARTS) out.settings[k + '_at'] = 'bottom'; out.settings.weather_size = 'small'; drawWeather(); true")
         strip = p.eval(RECT % "places.bottom.querySelector('.in')")
         assert abs(strip[3] - (1080 - 24)) < 2 and abs((strip[0] + strip[2]) / 2 - 960) < 2, "a smaller strip stays centred at the bottom"
@@ -574,16 +551,17 @@ BASELINE = """(el => { const s = document.createElement('span'); s.style.cssText
     el.appendChild(s); const y = s.getBoundingClientRect().bottom; s.remove(); return y; })"""
 
 
-def test_the_date_sits_just_over_the_headline_with_or_without_a_border(tmp_path):
-    # they were level (Ben, 26 Dec 2026) until the date moved on to the photo (28 Dec 2026)
+def test_the_headline_sits_level_with_the_date_with_or_without_a_border(tmp_path):
+    # Ben, 26 Dec 2026: "it needs to go up slightly so it's inline with the date"
     for framed in (False, True):
         extra = {"item": {"border": "christmas", "taken": "2022-06-03T10:00:00Z"}, "borders": True} if framed else {"item": {"taken": "2022-06-03T10:00:00Z"}}
         p = show_page(tmp_path, (400, 300), caption=True, **extra)
         try:
             p.wait_for(ON % "news" + " && " + ON % "caption" + (" && document.body.classList.contains('framed')" if framed else ""), 10)
-            date, line = p.eval(RECT % "caption"), p.eval(RECT % "newsBox")
-            assert 0 <= line[1] - date[3] < 16, (framed, date, line)
-            assert line[3] <= 1080 - (46 if framed else 0)
+            date = p.eval(f"{BASELINE}(document.getElementById('caption'))")
+            p.wait_for("!!newsBox.querySelector('.item')", 5)
+            line = p.eval(f"{BASELINE}(newsBox.querySelector('.item'))")
+            assert abs(date - line) < 1, (framed, date, line)
         finally:
             p.close()
 
