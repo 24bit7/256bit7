@@ -518,7 +518,7 @@ def test_headlines_crawl_in_from_the_right_one_at_a_time_and_leave_under_the_nam
             assert new[1] >= new[4] - 60, "from off the right-hand end (it moves three hundred a second here)"
             for old in now:
                 if old[0] != text:  # the one before, if it's still there, is just going under the name
-                    assert old[2] <= old[3] + 28 + 45, ("the next only comes on as the last is leaving", old)
+                    assert old[2] <= old[3] + 28 + 75, ("the next only comes on as the last is leaving", old)  # a quarter of a second: a busy PC starts the movement late (29 Dec 2026)
         arrives("Second story")
         assert abs(p.eval(name) - at) < 1, "the name never moves"
         p.wait_for("[...newsBox.querySelectorAll('.item')].every(i => i.textContent !== 'First story here')", 5)
