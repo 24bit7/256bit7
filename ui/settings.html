@@ -93,7 +93,7 @@
   .tv .at { position: absolute; display: flex; gap: 3px; align-items: center; justify-content: center; }
   .tv .at.left, .tv .at.right { top: 3px; bottom: 3px; width: 56px; flex-direction: column; } .tv .at.left { left: 3px; } .tv .at.right { right: 3px; }
   .tv .at.top, .tv .at.bottom { left: 3px; right: 3px; height: 22px; } .tv .at.top { top: 3px; } .tv .at.bottom { bottom: 3px; }
-  .tv b { font-size: 9px; font-weight: 400; line-height: 20px; height: 20px; text-align: center; color: #fff; border-radius: 3px; background: rgba(8,10,16,.72); }
+  .tv b { min-width: 0; min-height: 0; overflow: hidden; font-size: 9px; font-weight: 400; line-height: 20px; height: 20px; text-align: center; color: #fff; border-radius: 3px; background: rgba(8,10,16,.72); }
   .tv .left b, .tv .right b { width: 100%; } .tv .top b, .tv .bottom b { width: 44px; }
   .tv .at { transform: scale(var(--z, 1)); }
   .tv .at.left { transform-origin: left center; } .tv .at.right { transform-origin: right center; }
@@ -201,7 +201,7 @@
       <div class="row"><span class="lbl">Hold each photo for</span><input class="num" id="hold" value="8" inputmode="numeric"> seconds</div>
       <div class="row pick" data-switch="backdrop"><span class="tick on">✓</span><span class="lbl">Blurred backdrop<small>Fills the screen behind a portrait or an odd shape.</small></span></div>
       <div class="row pick" data-switch="caption"><span class="tick on">✓</span><span class="lbl">Date in the corner<small>When the photo was taken, as "25 December 2023".</small></span></div>
-      <div class="row pick" data-switch="weather"><span class="tick on">✓</span><span class="lbl">Weather<small>Each part goes where you put it. W hides or shows it while the show is on.</small></span></div>
+      <div class="row pick" data-switch="weather"><span class="tick on">✓</span><span class="lbl">Weather, time and countdowns<small>Each part goes where you put it. W hides or shows them while the show is on.</small></span></div>
       <div id="weatherSub" class="sub on">
         <div class="row"><span class="lbl">Town<small id="townFound">Only its rough position goes to Open-Meteo, once an hour while the show is on.</small></span><input id="town" class="town" maxlength="80" placeholder="Type your town"></div>
         <div class="row"><span class="lbl">Temperature<small>Set from the town's country until you change it.</small></span><span class="seg" id="units"><button data-units="celsius" class="on">Celsius</button><button data-units="fahrenheit">Fahrenheit</button></span></div>
@@ -489,9 +489,11 @@ for (const [box, key] of [['#weatherDays', 'days'], ['#weatherOver', 'over'], ['
   document.querySelectorAll(box + ' button').forEach(b => b.onclick = () => { setSeg(box, key, b.dataset[key]); drawTv(); });
 
 // Each part of the weather: where it goes and what's behind it (Ben, 28 Dec 2026), as settings.WEATHER_PARTS.
-const WEATHER_PARTS = [['now', 'Now', '', 'Now'], ['days', 'Five days', '', 'Days'], ['rain', 'Chance of rain', 'Today, hour by hour.', 'Rain'],
+// The time and the countdowns are placed the same way (Ben, 29 Dec 2026), as settings.DATE_PARTS.
+const WEATHER_PARTS = [['time', 'Time and date', '', 'Time'], ['now', 'Now', '', 'Now'], ['days', 'Five days', '', 'Days'], ['rain', 'Chance of rain', 'Today, hour by hour.', 'Rain'],
                        ['wind', 'Wind', 'How strong, and where it blows from.', 'Wind'],
-                       ['tides', 'Tides', 'The next high and low. Near the sea only.', 'Tides']];
+                       ['tides', 'Tides', 'The next high and low. Near the sea only.', 'Tides'],
+                       ['countdowns', 'Countdowns', 'Days to the next five: birthdays, bank holidays, Halloween, Christmas and so on.', 'Dates']];
 const PART_AT = [['off', 'Off'], ['left', 'Left'], ['right', 'Right'], ['top', 'Top'], ['bottom', 'Bottom']];
 const PART_BACK = [['fade', 'Fade'], ['panel', 'Panel'], ['none', 'None']];
 function partSelect(id, options, label) {
@@ -507,7 +509,7 @@ function weatherPartsValue() {
 }
 function setWeatherParts(settings) {
   for (const [k] of WEATHER_PARTS) {
-    $('#' + k + 'At').value = settings[k + '_at'] || (k === 'tides' || k === 'wind' ? 'off' : 'right');
+    $('#' + k + 'At').value = settings[k + '_at'] || (['time', 'wind', 'tides', 'countdowns'].includes(k) ? 'off' : 'right');
     $('#' + k + 'Back').value = settings[k + '_back'] || 'fade';
   }
   drawTv();

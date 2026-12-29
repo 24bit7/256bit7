@@ -172,6 +172,15 @@
   #weather .compass { width: 124px; height: 124px; display: block; margin: 0 auto; font-family: "Segoe UI", sans-serif; }
   #weather .compass text { fill: #fff; text-anchor: middle; }
   #weather .strip .compass { width: 84px; height: 84px; margin: 0; }
+  /* The time and date, and the countdowns (Ben, 29 Dec 2026): big numbers, the name underneath */
+  #weather .time { font-size: 56px; font-weight: 300; line-height: 1; white-space: nowrap; }
+  #weather .time small, #weather .num small { font-size: 20px; font-weight: 400; margin-left: 6px; opacity: .8; }
+  #weather .date { font-size: 20px; margin-top: 8px; white-space: nowrap; }
+  #weather .cds { display: flex; flex-direction: column; gap: 26px; }
+  #weather .num { font-size: 48px; font-weight: 300; line-height: 1; color: #7cc4ff; white-space: nowrap; } #weather .num small { color: #fff; }
+  #weather .cd .name { font-size: 18px; margin-top: 4px; overflow-wrap: anywhere; }
+  #weather .strip .time { font-size: 52px; } #weather .strip .date, #weather .strip .cd { text-align: center; }
+  #weather .strip .cds { flex-direction: row; gap: 24px; } #weather .strip .cd .name { white-space: nowrap; font-size: 16px; }
   /* Fade behind the weather: from the screen's edge, one for everything in that place, under the border and the date */
   #edges div { position: fixed; pointer-events: none; opacity: 0; transition: opacity 600ms ease; }
   #edges div.on { opacity: 1; }
@@ -479,9 +488,9 @@ const ICONS = {
   snow: '<path d="M13 31h22a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0-1 13z"/><path d="M17 36v5M14.5 38.5h5M25 36v5M22.5 38.5h5M33 36v5M30.5 38.5h5"/>',
   thunder: '<path d="M13 31h22a8 8 0 0 0 0-16 11 11 0 0 0-21 3 6.5 6.5 0 0 0-1 13z"/><path d="M25 33l-4 6h6l-3 6"/>',
 };
-const out = { weather: null, news: null, weatherOn: true, newsOn: true, fits: { left: true, right: true }, headline: -1, settings: {} };
+const out = { weather: null, news: null, countdowns: null, weatherOn: true, newsOn: true, fits: { left: true, right: true }, headline: -1, settings: {} };
 const weatherBox = document.getElementById('weather'), newsBox = document.getElementById('news'), shadeBox = document.getElementById('shade');
-const PARTS = ['now', 'days', 'rain', 'wind', 'tides'];  // in the order they line up in a place
+const PARTS = ['time', 'now', 'days', 'rain', 'wind', 'tides', 'countdowns'];  // in the order they line up in a place
 const places = {}, edges = {};
 for (const at of ['left', 'right', 'top', 'bottom']) { places[at] = weatherBox.querySelector('.' + at); edges[at] = document.querySelector('#edges .' + at); }
 function icon(name) {
@@ -517,6 +526,23 @@ function weatherParts(w, s) {
   }
   return parts;
 }
+// Ben, 29 Dec 2026: "Tue, 29 Dec", and big numbers for the next five dates. Neither needs a forecast.
+let rightNow = () => new Date();
+const isOnAt = k => ['left', 'right', 'top', 'bottom'].includes(out.settings[k + '_at']);
+function dateParts() {
+  const parts = {}, d = rightNow(), h = d.getHours();
+  if (isOnAt('time')) parts.time = `<div class="time">${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}<small>${h < 12 ? 'am' : 'pm'}</small></div>` +
+    `<div class="date">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]}, ${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}</div>`;
+  if (isOnAt('countdowns') && out.countdowns && out.countdowns.length) parts.countdowns = `<div class="cds">${out.countdowns.map(([n, name]) =>
+    `<div class="cd"><div class="num">${n ? `${n}<small>day${n === 1 ? '' : 's'}</small>` : 'Today'}</div><div class="name">${esc(name)}</div></div>`).join('')}</div>`;
+  return parts;
+}
+async function tick() {  // as each minute starts: the clock, and at midnight the date and the countdowns
+  setTimeout(tick, 60000 - Date.now() % 60000 + 20);
+  drawWeather();
+  const api = window.pywebview && pywebview.api;
+  if (isOnAt('countdowns') && api && api.countdowns) { out.countdowns = await api.countdowns(); drawWeather(); }
+}
 function partsAt(at) { return [...places[at].querySelectorAll('.part')]; }
 function shownAt(at) { return places[at].classList.contains('on'); }
 function screenEdge() { return border.kind ? border.band + 16 : 26; }  // where a strip starts
@@ -533,7 +559,11 @@ const strips = { top: 0, bottom: 0 };  // how tall each strip is, nought when it
 function drawWeather() {
   const s = out.settings, w = out.weather, W = window.innerWidth, H = window.innerHeight;
   let parts = null;
-  if (s.weather && w) try { parts = weatherParts(w, s); } catch (e) { note('weather not drawn: ' + e); }
+  if (s.weather) {
+    parts = dateParts();
+    if (w) try { Object.assign(parts, weatherParts(w, s)); } catch (e) { note('weather not drawn: ' + e); }
+    if (!Object.keys(parts).length) parts = null;  // nothing to hand: what was there stays while it fades
+  }
   for (const at of ['top', 'bottom', 'left', 'right']) {
     const mine = parts ? PARTS.filter(k => parts[k] && s[k + '_at'] === at) : [], strip = at in strips;
     if (parts) places[at].innerHTML = mine.length ? `<div class="in">${mine.map(k =>
@@ -667,6 +697,7 @@ async function fetchOutside() {
 function startOutside(s) {
   out.settings = s;
   if (!s.weather && !s.news) return;
+  if (s.weather && (isOnAt('time') || isOnAt('countdowns'))) tick();
   fetchOutside();
   for (const ms of [3000, 10000]) setTimeout(fetchOutside, ms);
   setInterval(fetchOutside, 60000);

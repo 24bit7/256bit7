@@ -29,7 +29,8 @@ ticked sources, news.SOURCES; one or more since 26 Dec 2026), `news_at` and `new
 Each part of the weather (WEATHER_PARTS) has its own place and background since 28 Dec 2026: `now_at`,
 `days_at`, `rain_at`, `tides_at` (left and right sit beside the photo, top and bottom over it, or off)
 and `now_back` and so on. `weather_over` keeps the sides on over a photo that's in the way. A file
-with the one `weather_at` and `rain_chart` from before has them carried over.
+with the one `weather_at` and `rain_chart` from before has them carried over. The time and date, and the
+countdowns (DATE_PARTS, Ben, 29 Dec 2026, occasions.py), are placed the same way, both off by default.
 `news_skips` {source: words} is shared: the words are about the source, not who's watching (news.py).
 `borders` (Ben, 25 Dec 2026, off by default, per profile) draws a rule's or a birthday's border
 round the screen (rules.BORDERS).
@@ -49,6 +50,7 @@ FLAT_DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption
             "weather": True, "weather_days": "highs", "weather_over": False, "weather_size": "large",
             "now_at": "right", "days_at": "right", "rain_at": "right", "wind_at": "off", "tides_at": "off",
             "now_back": "fade", "days_back": "fade", "rain_back": "fade", "wind_back": "fade", "tides_back": "fade",
+            "time_at": "off", "countdowns_at": "off", "time_back": "fade", "countdowns_back": "fade",
             "news": True, "news_from": [news_mod.DEFAULT], "news_at": "bottom", "news_shade": "fade", "news_size": "large",
             "news_skips": news_mod.SKIP_DEFAULTS, "borders": False, "town": "", "place": None, "units": ""}
 SHOW_NAMES = {"everything": "Everything", "people": "People", "people_and_scenery": "People and scenery"}
@@ -57,6 +59,7 @@ EVERY_MIN, EVERY_MAX = 2, 100
 TEXT_MIN, TEXT_MAX = 0.6, 1.4  # the settings window's text, changed with Ctrl and the wheel (Ben, 27 Nov 2026)
 WEATHER_DAYS = ("highs", "highs_lows")
 WEATHER_PARTS = ("now", "days", "rain", "wind", "tides")
+DATE_PARTS = ("time", "countdowns")  # placed like the weather, but they need no forecast and no town
 WEATHER_AT = ("off", "left", "right", "top", "bottom")
 WEATHER_BACK = ("fade", "panel", "none")
 NEWS_AT = ("top", "centre", "bottom")
@@ -164,7 +167,7 @@ def clean_flat(raw):
         if "rain_chart" in raw and not raw["rain_chart"]:
             s["rain_at"] = "off"
         for k, allowed in (("weather_days", WEATHER_DAYS), ("weather_size", SIZES), ("news_size", SIZES), ("news_at", NEWS_AT), ("news_shade", NEWS_SHADE), ("units", UNITS),
-                           *((f"{p}_at", WEATHER_AT) for p in WEATHER_PARTS), *((f"{p}_back", WEATHER_BACK) for p in WEATHER_PARTS)):
+                           *((f"{p}_at", WEATHER_AT) for p in WEATHER_PARTS + DATE_PARTS), *((f"{p}_back", WEATHER_BACK) for p in WEATHER_PARTS + DATE_PARTS)):
             if raw.get(k) in allowed:
                 s[k] = raw[k]
         if "news_from" in raw:

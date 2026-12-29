@@ -218,6 +218,7 @@ window.pywebview = { api: {
   next: async () => ({ src: '__PHOTO__', id: 'p' + Math.random(), taken: null, people: [], ...(__ITEM__) }),
   weather: async () => (__WEATHER__),
   news: async () => ({ source: 'BBC News', headlines: ['First story', 'Second story', 'Third story'] }),
+  countdowns: async () => (__COUNTDOWNS__),
   showing: async () => true, turn: async () => null,
   quit: async () => { calls.quit++; }, log: async () => null, hide_cursor: async () => null,
 } };
@@ -225,6 +226,7 @@ addEventListener('load', () => dispatchEvent(new Event('pywebviewready')));
 </script>"""
 
 
+COUNTDOWNS = [[0, "New Year's Eve"], [1, "Sam's birthday"], [17, "Alex & Lee's birthdays"], [32, "Pat's birthday"], [42, "Pancake Day"]]
 TIDES = {"next": [["High", "2:14 pm"], ["Low", "8:40 pm"]]}
 
 
@@ -241,6 +243,7 @@ def show_page(tmp_path, photo_size, item=None, **settings):
     s = {**clean_flat({}), "effects": ["fade"], "hold": 30, "caption": False, "place": HOVE, **settings}
     fake = (SHOW_API.replace("__SETTINGS__", json.dumps(s)).replace("__PHOTO__", (tmp_path / "photo.jpg").as_uri()).replace("__ITEM__", json.dumps(item or {}))
             .replace("__WEATHER__", json.dumps(weather.shape(forecast(chance={13: 70, 14: 85}), "celsius", NOON) | {"tides": TIDES})))
+    fake = fake.replace("__COUNTDOWNS__", json.dumps(COUNTDOWNS))
     page = (UI / "effects.html").read_text(encoding="utf-8")
     (tmp_path / "show.html").write_text(page.replace("<head>", f'<head><base href="{UI.as_uri()}/">' + fake, 1), encoding="utf-8")
     p = edge.Page("about:blank")
@@ -652,3 +655,88 @@ def test_in_prints_the_column_goes_once_a_print_lands_in_it(tmp_path):
         assert p.eval(SHOWN) == ["right"], "each side by itself"
     finally:
         p.close()
+
+
+# ---- the time and date, and the countdowns (Ben, 29 Dec 2026)
+
+def test_the_time_and_the_countdowns_are_off_to_start_with_and_need_no_town(tmp_path):
+    s = clean_flat({})
+    assert [s[f"{k}_{x}"] for k in settings_mod.DATE_PARTS for x in ("at", "back")] == ["off", "fade", "off", "fade"]
+    s = clean_flat({"time_at": "right", "countdowns_at": "left", "time_back": "black", "countdowns_back": "panel"})
+    assert [s[f"{k}_{x}"] for k in settings_mod.DATE_PARTS for x in ("at", "back")] == ["right", "fade", "left", "panel"]
+    from rules import Birthday
+    assert show.countdowns(clean_flat({}), []) is None and show.countdowns({**s, "weather": False}, []) is None
+    dates = show.countdowns(s, [Birthday("Sam", 1, 7)])
+    api = Api(Feeder(None, lambda: None), {}, countdowns=dates)
+    assert len(api.countdowns()) == 5 and [b.name for b in dates.birthdays] == ["Sam"]
+    assert Api(Feeder(None, lambda: None), {}).countdowns() is None
+    off = {f"{k}_at": "off" for k in settings_mod.WEATHER_PARTS}
+    assert show.outside({**s, **off, "place": HOVE}, weather_path=tmp_path / "w.json", news_path=tmp_path / "n.json")[0] is None, \
+        "the time and the countdowns alone fetch no forecast"
+
+
+def test_the_clock_ticks_and_the_countdowns_show_with_no_forecast(tmp_path):
+    p = show_page(tmp_path, (400, 300), time_at="right", countdowns_at="left")
+    words = "[...weatherBox.querySelectorAll('[data-part=%s] %s')].map(e => e.textContent)"
+    try:
+        p.wait_for("partsAt('left').length === 1", 5)
+        assert p.eval(PARTS_AT % "right") == ["time", "now", "days", "rain"] and p.eval(PARTS_AT % "left") == ["countdowns"]
+        assert p.eval(words % ("countdowns", ".num")) == ["Today", "1day", "17days", "32days", "42days"]
+        assert p.eval(words % ("countdowns", ".name"))[:3] == ["New Year's Eve", "Sam's birthday", "Alex & Lee's birthdays"]
+        for h, m, clock in ((0, 5, "12:05am"), (7, 45, "7:45am"), (12, 0, "12:00pm"), (23, 59, "11:59pm")):
+            p.eval(f"rightNow = () => new Date(2026, 11, 29, {h}, {m}); drawWeather(); true")
+            assert p.eval(words % ("time", ".time")) == [clock]
+        assert p.eval(words % ("time", ".date")) == ["Tue, 29 Dec"]
+        # no forecast, or no town: both still show, and W takes them
+        p.eval("out.weather = null; drawWeather(); true")
+        assert p.eval(PARTS_AT % "right") == ["time"] and p.eval(SHOWN) == ["left", "right"]
+        p.eval(KEY % "w")
+        assert p.eval(SHOWN) == []
+        p.eval(KEY % "w")
+        # the minute turns, and midnight with it: the clock, the date and the days all move by themselves
+        p.eval("""rightNow = () => new Date(2026, 11, 30, 0, 0); window.pywebview.api.countdowns = async () => [[1, "New Year's Eve"]];
+                  window.realNow = Date.now; window.realTimeout = window.setTimeout.bind(window); window.waits = [];
+                  window.setTimeout = (f, ms) => { if (f === tick) { waits.push(ms); return 0; } return realTimeout(f, ms); };
+                  Date.now = () => 90000; tick().finally(() => { Date.now = realNow; window.setTimeout = realTimeout; window.ticked = true; }); true""")
+        p.wait_for("window.ticked", 5)
+        assert p.eval("waits") == [30020], "again as the next minute starts"
+        assert p.eval(words % ("time", ".time")) == ["12:00am"] and p.eval(words % ("time", ".date")) == ["Wed, 30 Dec"]
+        assert p.eval(words % ("countdowns", ".cd")) == ["1dayNew Year's Eve"]
+        p.eval("out.settings.time_at = 'off'; out.countdowns = null; drawWeather(); true")
+        assert p.eval(SHOWN) == [], "nothing to hand, nothing shown"
+    finally:
+        p.close()
+
+
+@pytest.mark.parametrize("band", (False, True))
+def test_both_columns_fit_beside_a_landscape_photo_at_the_tvs_size(tmp_path, band):
+    # Ben's own layout: everything on the right, five countdowns on the left above the photo's date
+    item = {"taken": "2022-09-28T12:00:00Z", **({"border": "christmas"} if band else {})}
+    p = show_page(tmp_path, (400, 300), item=item, **everywhere("right"), time_at="right", wind_at="right", tides_at="right", countdowns_at="left",
+                  weather_size="small", weather_days="highs_lows", caption=True, borders=band)
+    try:
+        p.wait_for("partsAt('left').length === 1", 5)
+        at_the_tvs_size(p)
+        edge_ = 31 if band else 0
+        assert p.eval(SHOWN) == ["left", "right"]
+        left, right = p.eval(RECT % "places.left.querySelector('.in')"), p.eval(RECT % "places.right.querySelector('.in')")
+        assert right[1] >= edge_ and right[3] <= 720 - edge_, "the full column"
+        assert left[1] >= edge_ and left[3] <= p.eval(RECT % "caption")[1], "the countdowns stop above the date"
+        wide = "Math.%s(...[...places.%s.querySelectorAll('.num, .name, .time, .date')].flatMap(e => { const r = document.createRange(); r.selectNodeContents(e); return [...r.getClientRects()].map(b => b.%s); }))"
+        assert p.eval(wide % ("max", "left", "right")) <= 160 and p.eval(wide % ("min", "left", "left")) >= edge_
+        assert p.eval(wide % ("min", "right", "left")) >= 1120 and p.eval(wide % ("max", "right", "right")) <= 1280 - edge_
+    finally:
+        p.close()
+
+
+def test_settings_places_the_time_and_the_countdowns(settings_page):
+    p = settings_page
+    p.eval(f"fill({json.dumps(settings_mod.flat(settings_mod.DEFAULTS))}); fillTown({{}}); true")
+    assert p.eval("[flatValues().time_at, flatValues().countdowns_at]") == ["off", "off"]
+    p.eval("""for (const [id, v] of [['timeAt', 'right'], ['countdownsAt', 'left'], ['countdownsBack', 'panel']]) {
+                const x = document.getElementById(id); x.value = v; x.dispatchEvent(new Event('change')); } true""")
+    v = p.eval("flatValues()")
+    assert (v["time_at"], v["time_back"], v["countdowns_at"], v["countdowns_back"]) == ("right", "fade", "left", "panel")
+    assert clean_flat(v) == {**clean_flat({}), **v}, "kept by settings.py"
+    assert p.eval("[...document.querySelectorAll('#weatherTv .right b')].map(b => b.textContent)") == ["Time", "Now", "Days", "Rain"]
+    assert p.eval("document.querySelector('#weatherTv .left b').textContent") == "Dates"

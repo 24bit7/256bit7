@@ -479,9 +479,9 @@ class Api:
     window attribute had pywebview serialising the browser until the recursion
     limit)."""
 
-    def __init__(self, feeder, settings, wait=15, note=None, front=None, turn=None, weather=None, news=None):
+    def __init__(self, feeder, settings, wait=15, note=None, front=None, turn=None, weather=None, news=None, countdowns=None):
         self._feeder = feeder
-        self._outside = {"weather": weather, "news": news}  # weather.Forecast and news.News, or None when off
+        self._outside = {"weather": weather, "news": news, "countdowns": countdowns}  # weather.Forecast, news.News and occasions.Coming, or None when off
         self._turn = turn  # photo id -> its turn now (turn_photo)
         self._settings = settings
         self._wait = wait
@@ -544,6 +544,10 @@ class Api:
     def news(self):
         """{source, headlines}, or None (news.py)."""
         return self._from_outside("news")
+
+    def countdowns(self):
+        """[[days to go, name]] for the next five dates, or None when they're off (occasions.py)."""
+        return self._from_outside("countdowns")
 
     def turn(self, photo_id):
         """R in the show: a quarter turn clockwise for the photo on screen, remembered. None if it failed."""
@@ -669,6 +673,12 @@ def outside(settings, log=None, weather_path=None, news_path=None):
     return forecast, headlines
 
 
+def countdowns(settings, birthdays):
+    """The next dates for a show, as the profile asks, or None. Nothing is fetched, so no town is needed."""
+    import occasions
+    return occasions.Coming(birthdays) if settings.get("weather") and settings.get("countdowns_at", "off") != "off" else None
+
+
 def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=None, profile=None,
         who=(), rule_name=None, voice=False, now_path=None, until=None):
     """Open the screensaver and block until it quits: the everyday profile, or the one named,
@@ -705,7 +715,8 @@ def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=N
     refresh_in_background(db, photos_dir, open_amazon, log)
     forecast, headlines = outside(settings, log)
     api = Api(feeder, settings, note=lambda item: note_showing(now_path, what, item), front=to_front if voice else None,
-              turn=lambda photo_id: turn_photo(db, photos_dir, photo_id), weather=forecast, news=headlines)
+              turn=lambda photo_id: turn_photo(db, photos_dir, photo_id), weather=forecast, news=headlines,
+              countdowns=countdowns(settings, birthdays))
     window = webview.create_window("256bit7", file_url(PAGE), js_api=api, fullscreen=fullscreen,
                                    frameless=True, background_color="#000000")
     api._on_quit = window.destroy
