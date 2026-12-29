@@ -729,6 +729,31 @@ def test_both_columns_fit_beside_a_landscape_photo_at_the_tvs_size(tmp_path, ban
         p.close()
 
 
+@pytest.mark.parametrize("band", (False, True))
+def test_the_time_is_centred_in_its_column_without_the_am_or_pm(tmp_path, band):
+    # Ben, 29 Dec 2026: "centre the time in the column excluding am/pm and then add am/pm"
+    item = {"border": "christmas"} if band else None
+    p = show_page(tmp_path, (300, 400), item=item, time_at="right", weather_size="small", borders=band)
+    # the ink itself: the digits, the am or pm, and the date under them, each as [left, right, bottom]
+    ink = """(() => { const at = n => { const r = document.createRange(); r.selectNodeContents(n); const b = r.getBoundingClientRect(); return [b.left, b.right, b.bottom]; };
+              const t = weatherBox.querySelector('.time'); return [at(t.firstChild), at(t.querySelector('small')), at(weatherBox.querySelector('.date'))]; })()"""
+    try:
+        at_the_tvs_size(p)
+        edge_ = 31 if band else 0
+        for size in ("small", "medium", "large"):
+            for h, m in ((1, 11), (12, 58)):  # the narrowest and about the widest
+                p.eval(f"out.settings.weather_size = '{size}'; rightNow = () => new Date(2026, 11, 29, {h}, {m}); fitOutside(300, 400); drawWeather(); true")
+                digits, half, date = p.eval(ink)
+                assert abs((digits[0] + digits[1]) / 2 - (date[0] + date[1]) / 2) <= 1, "centred over the date, as if the am or pm weren't there"
+                assert digits[1] < half[0] <= digits[1] + 10, "which follows straight after"
+                assert half[1] <= 1280 - edge_, "and stays on the screen, clear of a border"
+        # along the top or bottom it still takes its own room, or it would crowd the part beside it
+        p.eval("out.settings.time_at = 'top'; out.settings.now_at = 'top'; drawWeather(); true")
+        assert p.eval(ink)[1][1] <= p.eval(RECT % "weatherBox.querySelector('[data-part=time]')")[2]
+    finally:
+        p.close()
+
+
 def test_settings_places_the_time_and_the_countdowns(settings_page):
     p = settings_page
     p.eval(f"fill({json.dumps(settings_mod.flat(settings_mod.DEFAULTS))}); fillTown({{}}); true")

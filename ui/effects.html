@@ -175,6 +175,8 @@
   /* The time and date, and the countdowns (Ben, 29 Dec 2026): big numbers, the name underneath */
   #weather .time { font-size: 56px; font-weight: 300; line-height: 1; white-space: nowrap; }
   #weather .time small, #weather .num small { font-size: 20px; font-weight: 400; margin-left: 6px; opacity: .8; }
+  /* In a column the digits are centred as if the am or pm weren't there (Ben); a strip has a part beside it, so there it keeps its room */
+  #weather .col .time small { display: inline-block; width: 0; margin-right: -6px; text-align: left; }
   #weather .date { font-size: 20px; margin-top: 8px; white-space: nowrap; }
   #weather .cds { display: flex; flex-direction: column; gap: 26px; }
   #weather .num { font-size: 48px; font-weight: 300; line-height: 1; color: #7cc4ff; white-space: nowrap; } #weather .num small { color: #fff; }
