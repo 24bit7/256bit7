@@ -417,8 +417,10 @@ class Library:
     # -- picking ----------------------------------------------------------
 
     def pick(self, n=1, rule=None, avoid_days=3, rng=random, among=None):
-        """n photos at random. Ones shown in the last `avoid_days` only come back
-        when nothing else is left, and even then the longest ago first.
+        """n photos at random: ones never shown first, then from those not shown in the last
+        `avoid_days`, or from the half not seen for longest if that's more. So a library seen
+        right through comes round in a new order each time, and half of it goes by before any
+        photo comes back (Ben, 30 Dec 2026: strictly longest ago first was the same loop for ever).
         `among`, a set of ids, limits the choice (the cached ones, when offline)."""
         photos = self.all(rule)
         if among is not None:
@@ -426,10 +428,13 @@ class Library:
         if not photos:
             return []
         cutoff = (self._now() - timedelta(days=avoid_days)).isoformat(timespec="seconds")
-        fresh = [p for p in photos if not p.last_shown or p.last_shown < cutoff]
-        stale = sorted((p for p in photos if p.last_shown and p.last_shown >= cutoff), key=lambda p: p.last_shown)
-        rng.shuffle(fresh)
-        return (fresh + stale)[:n]
+        new = [p for p in photos if not p.last_shown]
+        seen = sorted((p for p in photos if p.last_shown), key=lambda p: p.last_shown)
+        lot = max(sum(p.last_shown < cutoff for p in seen), (len(photos) + 1) // 2 - len(new), 0)
+        due = seen[:lot]
+        rng.shuffle(new)
+        rng.shuffle(due)
+        return (new + due + seen[lot:])[:n]
 
     def mark_shown(self, photo):
         self._begin()

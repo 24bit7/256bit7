@@ -1,7 +1,7 @@
 """photos.py: the index, the picker and the capped cache, against a fake Amazon."""
 import json
 import random
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -145,6 +145,32 @@ def test_pick_returns_stale_ones_oldest_first_when_nothing_else(lib):
     lib.clock["now"] = datetime(2026, 11, 26, 13, 0, 0)
     lib.mark_shown(b)
     assert [p.id for p in lib.pick(2)] == [a.id, b.id]
+
+
+@pytest.mark.parametrize("apart", (timedelta(seconds=9), timedelta(hours=2, minutes=30)))
+def test_a_library_seen_right_through_comes_round_in_a_new_order_and_not_too_soon(lib, apart):
+    # Ben, 30 Dec 2026: "The same photos keep coming again ... Jo mentioned it and the kids mentioned it". With everything seen
+    # in the last three days it was longest ago first, so the same loop for ever. And with a trip taking just over three days,
+    # each came out of its three days alone, in that same order.
+    lib.refresh(FakeAmazon([node(i) for i in range(40)]))
+    rng, order = random.Random(7), []
+    for _ in range(200):
+        p = lib.pick(5, rng=rng)[0]
+        order.append(p.id)
+        lib.clock["now"] += apart
+        lib.mark_shown(p)
+    trips = [order[i:i + 40] for i in range(0, 200, 40)]
+    assert len(set(trips[0])) == 40, "every photo once before any comes back"
+    for a, b in zip(trips, trips[1:]):
+        assert sum(x == y for x, y in zip(a, b)) < 10, "a new order each time round"
+    followed = [set(zip(t, t[1:])) for t in trips]
+    assert all(len(a & b) < 10 for a, b in zip(followed, followed[1:])), "and not the same photo after the same photo"
+    last = {}
+    for i, pid in enumerate(order):
+        assert i - last.get(pid, -99) > 20, "half the library goes by before one comes back"
+        last[pid] = i
+    lib.refresh(FakeAmazon([node(i) for i in range(41)]))
+    assert lib.pick(5, rng=rng)[0].id == "node0040", "a new photo goes straight to the front"
 
 
 def test_pick_forgets_after_avoid_days(lib):
