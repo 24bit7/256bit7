@@ -518,13 +518,14 @@ const SWAY = { step: 1, least: 500, most: 1000, over: .2, pull: 5.43, every: 25 
 const sway = { x: 0, v: 0, at: 0, el: null, anim: null, frames: null };
 function swayPath(x, v, to, ms) {
   let best = null;
-  for (let damp = .456; damp < 1.6; damp += .1) {  // the loosest spring that keeps to it: a fifth, since the next move may set off still drifting out
+  for (let damp = .456; damp < 1.6; damp += .1) {  // the loosest spring that keeps to it
     let a = x, b = v, far = 0; const out = [a];
     for (let t = 1; t <= ms; t++) {
       b += (SWAY.pull * SWAY.pull * (to - a) - 2 * damp * SWAY.pull * b) / 1000; a += b / 1000;
       far = Math.max(far, Math.abs(a));
       if (t % SWAY.every === 0) out.push(a);
     }
+    far = Math.max(far, Math.abs(a + b * Math.abs(b) / (2 * SWAY.pull * SWAY.pull)));  // how far it would still drift, sent straight back
     if (!best || far < best.far) best = { far, x: a, v: b, frames: out };
     if (far <= SWAY.step + SWAY.over) break;
   }
