@@ -90,7 +90,7 @@ Prints in a mix: it needs about thirty photos to fill its table and only spreads
 - **The weather comes to life** (Ben, all four of the ones mocked up): the rain bars grow, the needle swings round and settles, the tide draws itself, and at midnight the countdowns close up and roll down by one. The first three play as their part comes into sight, never on one already being looked at, and not again for ten minutes. No setting for it. A glint over Today and moving weather icons were left out as distractions.
 - **Tide times on the 24 hour clock** (Ben): with two days in one curve, 4:25 could be read either way.
 - **Delete marks a photo to remove, and a CSV lists them** (Ben). 256bit7 reads from Amazon and never writes, so it keeps a list for Ben to work through, `Photos to Remove.csv` in Documents, instead of deleting or making an album. A marked photo stays out of the show, Delete again or deleting its row puts it back, and it leaves the list once it's gone from Amazon. The marks live in the index, so a list open in Excel, moved or spoilt loses nothing.
-- **The link in the list is a guess** at Amazon's address for one photo, not yet tried by a signed-in person. The date and file name find a photo without it.
+- **The link in the list opens the photo in Amazon** for someone signed in (Ben tried it, 31 Dec 2026). The address isn't written down anywhere by Amazon, so if it ever changes, the date and file name still find the photo.
 
 ## 30 Dec 2026: a new order each time round (Ben)
 
