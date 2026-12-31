@@ -133,18 +133,21 @@ def sea(high=2.25, period=12.4, start="2026-12-25", days=3, size=2.5):
             "sea_level_height_msl": [round(size * math.cos(2 * math.pi * (h - high) / period), 2) for h in range(24 * days)]}}
 
 
-def minutes(text):
-    t = datetime.strptime(text.upper(), "%I:%M %p")
-    return t.hour * 60 + t.minute
-
-
-def test_the_next_high_and_low_come_from_the_hourly_levels():
-    # high water at 2:15 and every 12.4 hours: 14:39 next, then low at 20:51
-    got = weather.shape_tides(sea(), NOON)
-    assert [k for k, _ in got["next"]] == ["High", "Low"]
-    assert abs(minutes(got["next"][0][1]) - (14 * 60 + 39)) <= 5 and abs(minutes(got["next"][1][1]) - (20 * 60 + 51)) <= 5
-    later = weather.shape_tides(sea(), NOON.replace(hour=16))
-    assert [k for k, _ in later["next"]] == ["Low", "High"], "worked out afresh as time passes"
+def test_today_and_tomorrows_tides_come_from_the_hourly_levels():
+    # Ben, 31 Dec 2026. High water at 1:30 and every 12.4 hours; what's fetched starts the day before, or 1:30 would be
+    # missed, a tide being the highest or lowest for three hours either side
+    raw = sea(high=25.5 - 2 * 12.4, start="2026-12-24", days=5)
+    got = weather.shape_tides(raw, NOON)
+    want = [(1.5, "High"), (7.7, "Low"), (13.9, "High"), (20.1, "Low"), (26.3, "High"), (32.5, "Low"), (38.7, "High"), (44.9, "Low")]
+    assert [k for _, k, _ in got["turns"]] == [k for _, k in want]
+    assert all(abs(h - w) < .1 for (h, _, _), (w, _) in zip(got["turns"], want))
+    assert got["turns"][2][2] in ("1:52", "1:53", "1:54", "1:55", "1:56"), "a clock time, afternoon or not"
+    assert got["now"] == 12.33 and [h for h, _ in got["levels"]] == list(range(49)), "from last midnight to the end of tomorrow"
+    # midnight goes by: tomorrow is today, and its first tide is where today's fifth was
+    after = weather.shape_tides(raw, NOON.replace(day=NOON.day + 1, hour=0, minute=5))
+    assert after["now"] == .08 and abs(after["turns"][0][0] - 2.3) < .1
+    # a copy fetched before midnight by a version that asked for three days from the day itself still does
+    assert len(weather.shape_tides(sea(start="2026-12-24"), NOON)["levels"]) == 48
 
 
 def test_no_tides_inland_and_a_ripple_is_not_a_tide():
@@ -152,8 +155,9 @@ def test_no_tides_inland_and_a_ripple_is_not_a_tide():
     inland["hourly"]["sea_level_height_msl"] = [None] * 72
     assert weather.shape_tides(inland, NOON) is None
     ripple = sea()
+    plain = [k for _, k, _ in weather.shape_tides(ripple, NOON)["turns"]]
     ripple["hourly"]["sea_level_height_msl"][13] -= 0.6  # a dip on the way up
-    assert [k for k, _ in weather.shape_tides(ripple, NOON)["next"]] == ["High", "Low"]
+    assert [k for _, k, _ in weather.shape_tides(ripple, NOON)["turns"]] == plain
 
 
 def test_the_sea_is_asked_only_for_tides_and_failing_leaves_the_weather(tmp_path):
@@ -161,13 +165,14 @@ def test_the_sea_is_asked_only_for_tides_and_failing_leaves_the_weather(tmp_path
 
     def get(url, params):
         asked.append(url)
+        assert url != weather.MARINE_URL or (params["past_days"], params["forecast_days"]) == (1, 4)
         if url == weather.MARINE_URL and len(asked) > 3:
             raise OSError("offline")
         return json.dumps(sea() if url == weather.MARINE_URL else forecast()).encode()
     off = weather.Forecast(tmp_path / "a" / "weather.json", place, "celsius", get=get, background=False)
     assert off.now(NOON)["tides"] is None and asked == [weather.FORECAST_URL]
     on = weather.Forecast(tmp_path / "b" / "weather.json", place, "celsius", get=get, background=False, tides=True)
-    assert on.now(NOON)["tides"]["next"][0][0] == "High"
+    assert on.now(NOON)["tides"]["now"] == 12.33
     down = weather.Forecast(tmp_path / "c" / "weather.json", place, "celsius", get=get, background=False, tides=True)
     got = down.now(NOON)
     assert got["now"]["temp"] == 8 and got["tides"] is None

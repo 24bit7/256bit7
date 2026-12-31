@@ -1,6 +1,7 @@
 """The weather and the news in Settings and on the show page (Ben, 25 Dec 2026). Nothing goes online:
 the forecast and the feed are pretend ones."""
 import json
+import math
 import re
 from pathlib import Path
 
@@ -227,7 +228,10 @@ addEventListener('load', () => dispatchEvent(new Event('pywebviewready')));
 
 
 COUNTDOWNS = [[0, "New Year's Eve"], [1, "Sam's birthday"], [17, "Alex & Lee's birthdays"], [32, "Pat's birthday"], [42, "Pancake Day"]]
-TIDES = {"next": [["High", "2:14 pm"], ["Low", "8:40 pm"]]}
+# high water at 1:30 and every 12.4 hours, at noon: today and tomorrow (weather.shape_tides)
+TIDES = {"now": 12, "levels": [[h, round(2.5 * math.cos(2 * math.pi * (h - 1.5) / 12.4), 2)] for h in range(49)],
+         "turns": [[1.5, "High", "1:30"], [7.7, "Low", "7:42"], [13.9, "High", "1:54"], [20.1, "Low", "8:06"], [26.3, "High", "2:18"],
+                   [32.5, "Low", "8:30"], [38.7, "High", "2:42"], [44.9, "Low", "8:54"]]}
 
 
 def everywhere(at):
@@ -340,8 +344,7 @@ def test_each_part_goes_in_its_own_place_with_its_own_background(tmp_path):
         assert p.eval("Object.keys(edges).filter(at => edges[at].classList.contains('on'))") == ["right"], "a fade only where a part has one"
         assert p.eval("weatherBox.querySelectorAll('.part.panel').length") == 2
         assert p.eval("getComputedStyle(weatherBox.querySelector('[data-part=rain]')).backgroundColor") == "rgba(0, 0, 0, 0)"
-        tide = p.eval("weatherBox.querySelector('[data-part=tides]').innerText").split()
-        assert tide == ["TIDES", "High", "2:14", "pm", "Low", "8:40", "pm"], "and no line saying which way it's going (Ben, 28 Dec 2026)"
+        assert p.eval("weatherBox.querySelector('[data-part=tides]').textContent") == "Tides1:307:421:548:062:188:302:428:54TodayTomorrow"
         p.eval(KEY % "w")
         assert p.eval(SHOWN) == [] and p.eval("document.querySelectorAll('#edges .on').length") == 0, "W takes the fades too"
         p.eval(KEY % "w")
@@ -426,6 +429,68 @@ def test_the_compass_points_the_way_the_wind_blows(tmp_path):
         assert p.eval(words) == "WindNESW0km/h" and p.eval("weatherBox.querySelectorAll('.needle').length") == 0
         p.eval("out.weather.wind = null; drawWeather(); true")
         assert p.eval(PARTS_AT % "right") == ["now", "days", "rain"]
+    finally:
+        p.close()
+
+
+def test_the_tides_are_one_curve_for_today_and_tomorrow_with_a_dot_for_now(tmp_path):
+    # Ben, 31 Dec 2026: "can you mock up tides with today and tomorrow?", then "I like B"
+    p = show_page(tmp_path, (300, 400), tides_at="right", rain_at="right")
+    try:
+        texts = """[...weatherBox.querySelectorAll('.tide text')].map(t => { const r = t.getBoundingClientRect(), c = weatherBox.querySelector('.tide').getBoundingClientRect();
+                   return [t.textContent, +t.getAttribute('opacity'), r.left - c.left, r.right - c.left, r.top - c.top]; })"""
+        got = p.eval(texts)
+        assert [t[0] for t in got if t[1] < 1] == ["1:30", "7:42"], "the ones gone by are dimmed"
+        highs, lows = [t for t in got if t[4] < 20], [t for t in got if t[4] > 60]
+        assert [t[0] for t in highs] == ["1:30", "1:54", "2:18", "2:42"] and [t[0] for t in lows] == ["7:42", "8:06", "8:30", "8:54"]
+        for row in (highs, lows):
+            assert all(a[3] < b[2] for a, b in zip(row, row[1:])), "no two times touch"
+            assert row[0][2] >= -1 and row[-1][3] <= 185, "and none runs off the end"
+        curve, bars = p.eval(RECT % "weatherBox.querySelector('.tide')"), p.eval(RECT % "places.right.querySelector('.bars')")
+        assert abs(curve[0] - bars[0]) < 1 and abs(curve[2] - bars[2]) < 1, "as wide as the chance of rain, so clear of the edge and a border"
+        dot = "['cx', 'cy'].map(a => +weatherBox.querySelector('.tide circle').getAttribute(a))"
+        x, y = p.eval(dot)
+        assert abs(x - 46) < .5 and 22 <= y <= 40, "noon today, a quarter of the way along and nearly at the top of the tide"
+        p.eval("out.weather.tides.now = 20.1; drawWeather(); true")
+        x, y = p.eval(dot)
+        assert abs(x - 77.05) < .5 and y > 74, "low water, just after eight"
+        # tides that come close together, as some seas have, and right on the ends: no times on top of each other
+        p.eval("""out.weather.tides.turns = [[0, 'High', '12:00'], [3.5, 'Low', '3:30'], [7, 'High', '7:00'], [15, 'Low', '3:00'], [47.9, 'High', '11:54']]; drawWeather(); true""")
+        got = p.eval(texts)
+        assert [t[0] for t in got] == ["12:00", "3:30", "3:00", "11:54"] and got[0][2] >= -2 and got[-1][3] <= 186
+    finally:
+        p.close()
+
+
+def test_the_needle_wobbles_a_degree_unevenly_and_carries_on_over_a_redraw(tmp_path):
+    # Ben, 31 Dec 2026: three positions, the next one at random, half a second to a second apart, recoiling by less than a
+    # quarter of a degree; then "1 degree looks better, but it's a little jerky", and "smoother and slower"
+    p = show_page(tmp_path, (300, 400), **everywhere("right"), wind_at="right")
+    try:
+        p.wait_for("!!sway.anim", 5)
+        moves = p.eval("""(() => { const run = swayRun, out = []; swayRun = () => {}; Object.assign(sway, { x: 0, v: 0, at: 0 });
+            for (let i = 0; i < 2000; i++) { swayNext(); out.push([sway.at, sway.frames]); } swayRun = run; swayNext(); return out; })()""")
+        spots, waits = [m[0] for m in moves], [(len(m[1]) - 1) * 25 for m in moves]
+        assert set(spots) == {-1, 0, 1} and all(a != b for a, b in zip(spots, spots[1:])), "always on to one of the other two"
+        assert all(min(spots[i + 1] for i in range(1999) if spots[i] == s) < max(spots[i + 1] for i in range(1999) if spots[i] == s) for s in (-1, 0, 1))
+        assert min(waits) >= 500 and max(waits) <= 1000 and len(set(waits)) > 10, "never an even beat"
+        path = [a for m in moves for a in m[1][1:]]
+        assert 1 < max(map(abs, path)) <= 1.25, "a little too far, never by more than a quarter"
+        steps = [b - a for a, b in zip(path, path[1:])]
+        assert max(map(abs, steps)) < .2, "a glide, not a jump"
+        assert max(abs(b - a) for a, b in zip(steps, steps[1:])) < .06, "and it sets off gently, from one move to the next as well"
+        # a redraw, which comes every minute and with every photo, neither stops it nor makes it jump
+        now = "+(new DOMMatrix(getComputedStyle(weatherBox.querySelector('.sway')).transform).b * 180 / Math.PI).toFixed(3)"
+        was, then = p.eval(f"(() => {{ const a = {now}; drawWeather(); return [a, {now}]; }})()")
+        assert abs(was - then) < .05 and p.eval("document.getAnimations().filter(a => a === sway.anim).length") == 1
+        p.eval("window.first = sway.anim; true")
+        p.wait_for("sway.anim !== first && sway.anim.playState === 'running'", 3)
+        p.eval(KEY % "w")
+        assert p.eval("sway.anim === null && sway.el === null"), "out of sight, it does nothing"
+        p.eval(KEY % "w")
+        assert p.eval("!!sway.anim")
+        p.eval("Object.assign(out.weather.wind, { speed: 0 }); drawWeather(); true")
+        assert p.eval("sway.anim === null"), "no wind, no needle"
     finally:
         p.close()
 

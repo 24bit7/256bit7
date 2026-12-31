@@ -143,8 +143,9 @@
   #weather .bars i.past { opacity: .35; }
   #weather .bars i.now { background: #fff; }
   #weather .labels { display: flex; justify-content: space-between; font-size: 12px; opacity: .75; margin-top: 4px; }
-  #weather .tide { display: grid; grid-template-columns: 22px 1fr auto; gap: 4px; align-items: center; font-size: 18px; margin-bottom: 6px; text-align: left; }
-  #weather .tide svg { width: 16px; height: 16px; }
+  #weather .tide { display: block; width: 184px; height: 96px; margin: 0 auto; overflow: visible; font-family: "Segoe UI", sans-serif; }
+  #weather .tide text { text-anchor: middle; font-size: 14px; }
+  #weather .tidedays { display: flex; width: 184px; margin: 2px auto 0; font-size: 14px; text-align: center; opacity: .85; } #weather .tidedays span { flex: 1; }
   #weather .day.today { font-weight: 600; }
   #weather .in { display: flex; flex: none; gap: 14px; }
   #weather .part { box-sizing: border-box; padding: 14px; }
@@ -162,14 +163,15 @@
   #weather .strip.bottom { bottom: 24px; } #weather .strip.top { top: 24px; }
   #weather .strip.bottom .in { transform-origin: center bottom; } #weather .strip.top .in { transform-origin: center top; }
   #weather .strip .part { display: flex; flex-direction: column; justify-content: flex-end; padding: 12px 16px; }
-  #weather .strip .part[data-part=rain] { width: 300px; } #weather .strip .part[data-part=tides] { width: 200px; }
+  #weather .strip .part[data-part=rain] { width: 300px; } #weather .strip .part[data-part=tides] { width: 216px; text-align: center; }
   #weather .strip .now { font-size: 52px; }
   #weather .strip .words { font-size: 15px; text-align: center; white-space: nowrap; }
   #weather .strip .days { display: flex; gap: 22px; align-items: flex-end; }
   #weather .strip .day { display: flex; flex-direction: column; align-items: center; width: 66px; font-size: 18px; }
   #weather .strip .day > span:first-child { font-size: 16px; }
   #weather .strip .day svg { width: 38px; height: 38px; margin: 6px 0; }
-  #weather .compass { width: 124px; height: 124px; display: block; margin: 0 auto; font-family: "Segoe UI", sans-serif; }
+  #weather .compass { position: relative; width: 124px; height: 124px; margin: 0 auto; font-family: "Segoe UI", sans-serif; }
+  #weather .compass svg { position: absolute; inset: 0; width: 100%; height: 100%; } #weather .compass .sway { will-change: transform; }
   #weather .compass text { fill: #fff; text-anchor: middle; }
   #weather .strip .compass { width: 84px; height: 84px; margin: 0; }
   /* The time and date, and the countdowns (Ben, 29 Dec 2026): big numbers, the name underneath */
@@ -504,9 +506,69 @@ function compass(w) {  // Ben, 28 Dec 2026: the arrow points the way it's blowin
   let d = '';
   for (let a = 0; a < 360; a += 15) if (a % 90) d += `M${at(a, 46)}L${at(a, 50)}`;
   const names = [['N', 60, 17], ['E', 108, 65], ['S', 60, 113], ['W', 12, 65]].map(([n, x, y]) => `<text x="${x}" y="${y}" font-size="13" opacity=".75">${n}</text>`).join('');
-  return `<svg class="compass" viewBox="0 0 120 120"><path d="${d}" stroke="#fff" stroke-opacity=".45" stroke-width="1.5"/>${names}` +
-    (w.speed ? `<g class="needle" transform="rotate(${(w.deg + 180) % 360} 60 60)"><path d="M60 21l6 13h-12z" fill="#7cc4ff"/><path d="M60 34v4M60 82v17" stroke="#7cc4ff" stroke-width="3"/></g>` : '') +
-    `<text x="60" y="65" font-size="26" font-weight="300">${w.speed}</text><text x="60" y="78" font-size="12" opacity=".8">${esc(w.unit)}</text></svg>`;
+  return `<div class="compass"><svg viewBox="0 0 120 120"><path d="${d}" stroke="#fff" stroke-opacity=".45" stroke-width="1.5"/>${names}` +
+    `<text x="60" y="65" font-size="26" font-weight="300">${w.speed}</text><text x="60" y="78" font-size="12" opacity=".8">${esc(w.unit)}</text></svg>` +
+    (w.speed ? `<svg class="sway" viewBox="0 0 120 120"><g class="needle" transform="rotate(${(w.deg + 180) % 360} 60 60)"><path d="M60 21l6 13h-12z" fill="#7cc4ff"/><path d="M60 34v4M60 82v17" stroke="#7cc4ff" stroke-width="3"/></g></svg>` : '') + '</div>';
+}
+// The needle wobbles as a live reading would, for effect (Ben, 31 Dec 2026): between the true reading and a degree either
+// side, never the same place twice running, half a second to a second apart. It's a weight on a spring: it sets off from
+// however it was already moving, glides over, and goes at most a quarter of a degree too far. Each move is worked out
+// ahead and handed to the browser as one animation, so the page does nothing in between.
+const SWAY = { step: 1, least: 500, most: 1000, over: .2, pull: 5.43, every: 25 };
+const sway = { x: 0, v: 0, at: 0, el: null, anim: null, frames: null };
+function swayPath(x, v, to, ms) {
+  let best = null;
+  for (let damp = .456; damp < 1.6; damp += .1) {  // the loosest spring that keeps to it: a fifth, since the next move may set off still drifting out
+    let a = x, b = v, far = 0; const out = [a];
+    for (let t = 1; t <= ms; t++) {
+      b += (SWAY.pull * SWAY.pull * (to - a) - 2 * damp * SWAY.pull * b) / 1000; a += b / 1000;
+      far = Math.max(far, Math.abs(a));
+      if (t % SWAY.every === 0) out.push(a);
+    }
+    if (!best || far < best.far) best = { far, x: a, v: b, frames: out };
+    if (far <= SWAY.step + SWAY.over) break;
+  }
+  return best;
+}
+function swayOn() {  // after every drawing: the same move carries on in the new needle; with no needle in sight it rests
+  const el = weatherBox.querySelector('.col.on .sway, .strip.on .sway');
+  if (el && el === sway.el) return;
+  const old = sway.anim; sway.el = el; sway.anim = null;
+  if (!el) { if (old) old.cancel(); Object.assign(sway, { x: 0, v: 0, at: 0 }); return; }
+  if (old && old.playState === 'running') swayRun(sway.frames, old.currentTime); else swayNext();
+  if (old) old.cancel();
+}
+function swayNext() {
+  const spots = [-SWAY.step, 0, SWAY.step].filter(p => p !== sway.at), to = spots[Math.floor(Math.random() * spots.length)];
+  const ms = Math.round((SWAY.least + Math.random() * (SWAY.most - SWAY.least)) / SWAY.every) * SWAY.every;
+  const move = swayPath(sway.x, sway.v, to, ms);
+  Object.assign(sway, { x: move.x, v: move.v, at: to, frames: move.frames });
+  swayRun(move.frames, 0);
+}
+function swayRun(frames, from) {
+  const anim = sway.el.animate(frames.map(a => ({ transform: `rotate(${a.toFixed(3)}deg)` })), { duration: (frames.length - 1) * SWAY.every, fill: 'forwards' });
+  anim.currentTime = from || 0; sway.anim = anim;
+  anim.onfinish = () => { if (sway.anim === anim) { swayNext(); anim.cancel(); } };
+}
+// Today and tomorrow in one curve, his pick of three (Ben, 31 Dec 2026): highs along the top, lows underneath, a dot for now
+function tideCurve(t) {
+  const W = 184, top = 22, tall = 54, foot = top + tall, all = t.levels.map(l => l[1]), lo = Math.min(...all), hi = Math.max(...all);
+  const X = h => h / 48 * W, Y = v => top + (hi - v) / ((hi - lo) || 1) * tall, P = t.levels.map(([h, v]) => [X(h), Y(v)]);
+  let line = `M${P[0].map(v => v.toFixed(1)).join(' ')}`;
+  for (let i = 0; i < P.length - 1; i++) {
+    const a = P[Math.max(i - 1, 0)], b = P[i], c = P[i + 1], d = P[Math.min(i + 2, P.length - 1)];
+    line += 'C' + [b[0] + (c[0] - a[0]) / 6, b[1] + (c[1] - a[1]) / 6, c[0] - (d[0] - b[0]) / 6, c[1] - (d[1] - b[1]) / 6, ...c].map(v => v.toFixed(1)).join(' ');
+  }
+  const last = { High: -99, Low: -99 }, words = t.turns.map(([h, kind, when]) => {
+    const up = kind === 'High', x = Math.min(Math.max(X(h), 17), W - 17);
+    if (x - last[kind] < 36) return '';  // where the tides come oddly close, the first keeps its time
+    last[kind] = x;
+    return `<text x="${x.toFixed(1)}" y="${up ? top - 7 : foot + 16}" fill="${up ? '#7cc4ff' : '#fff'}" opacity="${h < t.now ? .5 : 1}">${esc(when)}</text>`;
+  }).join('');
+  const i = Math.max(0, t.levels.findLastIndex(l => l[0] <= t.now)), a = t.levels[i], b = t.levels[i + 1] || a, part = b === a ? 0 : (t.now - a[0]) / (b[0] - a[0]);
+  return `<svg class="tide" viewBox="0 0 ${W} 96"><path d="${line}V${foot}H${P[0][0].toFixed(1)}Z" fill="#7cc4ff" opacity=".22"/><path d="${line}" fill="none" stroke="#7cc4ff" stroke-width="2.5"/>` +
+    `<path d="M${W / 2} ${top}V${foot}" stroke="#fff" stroke-opacity=".35" stroke-dasharray="3 4"/>${words}` +
+    `<circle cx="${X(t.now).toFixed(1)}" cy="${Y(a[1] + (b[1] - a[1]) * part).toFixed(1)}" r="5" fill="#fff"/></svg><div class="tidedays"><span>Today</span><span>Tomorrow</span></div>`;
 }
 function weatherParts(w, s) {
   const lows = s.weather_days === 'highs_lows';
@@ -521,11 +583,7 @@ function weatherParts(w, s) {
       '<div class="labels"><span>7 am</span><span>12</span><span>5 pm</span><span>10</span></div>',
   };
   if (w.wind) parts.wind = `<h3>Wind</h3>${compass(w.wind)}`;
-  if (w.tides) {  // Ben, 28 Dec 2026: the next two; none away from the sea
-    parts.tides = `<h3>Tides</h3>${w.tides.next.map(([kind, when]) => { const up = kind === 'High';
-      return `<div class="tide"><svg viewBox="0 0 20 20" fill="${up ? '#7cc4ff' : '#fff'}"><path d="${up ? 'M10 3l7 12H3z' : 'M10 17L3 5h14z'}"/></svg>` +
-        `<span${up ? ' class="hi"' : ''}>${kind}</span><span>${esc(when)}</span></div>`; }).join('')}`;
-  }
+  if (w.tides) parts.tides = `<h3>Tides</h3>${tideCurve(w.tides)}`;  // none away from the sea
   return parts;
 }
 // Ben, 29 Dec 2026: "Tue, 29 Dec", and big numbers for the next five dates. Neither needs a forecast.
@@ -587,6 +645,7 @@ function drawWeather() {
     places[at].style[at] = columnIn(z) - 120 * (1 - z) + 'px';  // scaled about its middle, so brought back to the edge
     edges[at].style.width = 340 * z + columnIn(z) + 'px';
   }
+  swayOn();
 }
 function dateFoot() { return parseFloat(getComputedStyle(caption).bottom) || 28; }
 function placeNews() {

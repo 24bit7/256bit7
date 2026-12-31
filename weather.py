@@ -25,7 +25,8 @@ FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 MARINE_URL = "https://marine-api.open-meteo.com/v1/marine"
 EVERY = 60 * 60  # fetched again after an hour
 STALE = 3 * 60 * 60  # not shown after three
-TIDES_EVERY, TIDES_STALE = 6 * 60 * 60, 24 * 60 * 60  # tides are known days ahead, and three days are asked for
+TIDES_EVERY, TIDES_STALE = 6 * 60 * 60, 24 * 60 * 60  # tides are known days ahead, and more days are asked for than are shown
+SHOWN_HOURS = 48  # today and tomorrow
 APART = 3  # hours: a high or low is the highest or lowest this long either side, so a ripple isn't a tide
 DAYS = 5
 FIRST_HOUR, LAST_HOUR = 7, 22  # the chance of rain chart runs from 7 am to 10 pm
@@ -198,7 +199,7 @@ def shape_wind(raw, i):
 def fetch_tides(place, get=None):
     get = get or kept.http_get
     return json.loads(get(MARINE_URL, {"latitude": place["lat"], "longitude": place["lon"], "timezone": "auto",
-                                       "forecast_days": 3, "hourly": "sea_level_height_msl"}))
+                                       "past_days": 1, "forecast_days": 4, "hourly": "sea_level_height_msl"}))
 
 
 def turns(times, levels):
@@ -222,23 +223,23 @@ def turns(times, levels):
 
 
 def shape_tides(raw, now=None):
-    """The next high and low, whichever comes first, as the page draws them:
-    {next: [["High", "2:14 pm"], ["Low", "8:40 pm"]]}. None away from the sea."""
+    """Today and tomorrow, as the page draws them (Ben, 31 Dec 2026), everything in hours from last
+    midnight: {now: 9.75, levels: [[0, -1.45], ...], turns: [[4.42, "High", "4:25"], ...]}.
+    None away from the sea. A copy fetched yesterday may stop an hour short of the second midnight."""
     now = now or local_now(raw)
-    times = [datetime.fromisoformat(t) for t in raw["hourly"]["time"]]
-    ahead = [t for t in turns(times, raw["hourly"]["sea_level_height_msl"]) if t[0] > now]
-    if not ahead:
+    start = datetime(now.year, now.month, now.day)
+    hours = lambda t: (t - start).total_seconds() / 3600
+    times, sea = [datetime.fromisoformat(t) for t in raw["hourly"]["time"]], raw["hourly"]["sea_level_height_msl"]
+    levels = [[hours(t), v] for t, v in zip(times, sea) if 0 <= hours(t) <= SHOWN_HOURS and v is not None]
+    found = [[round(hours(t), 2), kind, f"{t.hour % 12 or 12}:{t.minute:02d}"] for t, kind in turns(times, sea) if 0 <= hours(t) < SHOWN_HOURS]
+    if len(levels) < SHOWN_HOURS or not found:
         return None
-    first = ahead[0]
-    second = next((t for t in ahead if t[1] != first[1]), None)
-    if second is None:
-        return None
-    return {"next": [[kind, f"{t.hour % 12 or 12}:{t.minute:02d} {'am' if t.hour < 12 else 'pm'}"] for t, kind in (first, second)]}
+    return {"now": round(hours(now), 2), "levels": levels, "turns": found}
 
 
 class Forecast:
     """The show's weather: what the page draws, or None. Never waits on the internet (kept.py).
-    With `tides`, `tides` in the answer has the next two, or None when there are none to hand."""
+    With `tides`, `tides` in the answer has today's and tomorrow's, or None when there are none to hand."""
 
     def __init__(self, path, place, unit, log=None, get=None, clock=time.time, background=True, tides=False):
         self.unit = unit
