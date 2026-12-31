@@ -404,7 +404,7 @@ def test_the_page_loads_itself_again_after_two_hundred_photos_and_carries_the_sh
         assert p.eval("newsBox.querySelector('.item').textContent") == "One", "the top story first"
         p.eval(RIGHT)
         p.wait_for("last.id === 'p2'", 5)
-        p.eval("window.old = true; toggleWeather(); out.headline = 1; live.since = 198; live.count = 398; true")
+        p.eval("window.old = true; toggleWeather(); flair.tides.at = 1234; out.headline = 1; live.since = 198; live.count = 398; true")
         p.eval(RIGHT)
         p.wait_for("last.id === 'p3'", 5)
         p.eval(RIGHT)
@@ -414,6 +414,7 @@ def test_the_page_loads_itself_again_after_two_hundred_photos_and_carries_the_sh
         p.wait_for(FRESH, 10)
         assert p.eval("[last.id, shown.map(s => s.id), live.count]") == ["p5", ["p1", "p2", "p3", "p4", "p5"], 401]
         assert p.eval("[out.weatherOn, out.newsOn]") == [False, True], "W still counts"
+        assert p.eval("flair.tides.at") == 1234, "and the tide doesn't draw itself again for it"
         assert p.eval("newsBox.querySelector('.item').textContent") == "Two", "the headline cut short comes again"
         assert p.eval("sessionStorage.getItem(CARRY)") is None, "only over the join"
         assert not p.eval("(calls.said || []).some(m => m.startsWith('live:'))"), "the settings go in the log once a show"

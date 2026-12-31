@@ -422,6 +422,7 @@ def test_the_compass_points_the_way_the_wind_blows(tmp_path):
         words = "weatherBox.querySelector('[data-part=wind]').textContent"
         assert p.eval(words) == "WindNESW33km/h", "no words under it: the arrow says where from (Ben, 28 Dec 2026)"
         tip = "(() => { const c = weatherBox.querySelector('.compass').getBoundingClientRect(), n = weatherBox.querySelector('.needle path').getBoundingClientRect(); return [n.left + n.width / 2 - c.left - c.width / 2, n.top + n.height / 2 - c.top - c.height / 2]; })()"
+        p.eval("flair.wind.at = Date.now() - 5000; drawWeather(); true")  # once it has swung round and settled
         x, y = p.eval(tip)
         assert x < -15 and y > 15, "from the north-east, so the arrow's head is at the south-west"
         assert "five days" not in p.eval("weatherBox.textContent").lower()
@@ -491,6 +492,86 @@ def test_the_needle_wobbles_a_degree_unevenly_and_carries_on_over_a_redraw(tmp_p
         assert p.eval("!!sway.anim")
         p.eval("Object.assign(out.weather.wind, { speed: 0 }); drawWeather(); true")
         assert p.eval("sway.anim === null"), "no wind, no needle"
+    finally:
+        p.close()
+
+
+def test_the_rain_the_needle_and_the_tide_come_to_life_in_sight_and_not_again_for_ten_minutes(tmp_path):
+    # Ben, 31 Dec 2026: "Build all four"
+    p = show_page(tmp_path, (300, 400), **everywhere("right"), wind_at="right", tides_at="right", weather_size="small", hold=600)
+    look = """(() => { const m = e => new DOMMatrix(getComputedStyle(e).transform), q = s => weatherBox.querySelector(s);
+        return { bars: [...weatherBox.querySelectorAll('.bars i')].map(b => m(b).d), needle: parseFloat(getComputedStyle(q('.sway')).rotate) || 0,
+                 wave: getComputedStyle(q('.wave')).clipPath, times: [...weatherBox.querySelectorAll('.tide text')].map(t => +getComputedStyle(t).opacity), dot: m(q('.tide circle')).a }; })()"""
+    then = lambda ms: p.eval(f"(() => {{ const t = Date.now(); for (const k in flair) flair[k].at = t - {ms}; drawWeather(); weatherBox.getAnimations({{subtree: true}}).forEach(a => a !== sway.anim && a.pause()); return {look}; }})()")
+    try:
+        p.wait_for("flair.rain.at > 0 && flair.wind.at > 0 && flair.tides.at > 0", 5)
+        assert p.eval("Object.values(flair).every(f => f.seen)"), "they play as the show starts"
+        first = then(0)
+        assert max(first["bars"]) == 0 and first["needle"] == -300 and max(first["times"]) == 0 and first["dot"] == 0, "nothing drawn yet"
+        part = then(1000)
+        assert part["bars"][0] > .9 and part["bars"][0] > part["bars"][8] > part["bars"][-1] == 0, "from the left"
+        part = then(1300)
+        assert -100 < part["needle"] < 45 and part["times"][0] > 0 and part["times"][-1] == 0 and "100%" not in part["wave"]
+        turns = [then(400 + ms)["needle"] for ms in range(0, 3600, 100)]
+        assert 10 < max(turns) < 45, "it goes a little too far"
+        assert abs(turns[1] + 300) < 25 and abs(turns[-1]) < 1, "it sets off gently, and settles"
+        done = then(5000)
+        assert done["bars"] == [1] * 16 and done["needle"] == 0 and done["wave"] == "none" and done["dot"] == 1 and done["times"][0] == .5
+        # out of sight and back: still, until ten minutes have gone by
+        state = "Object.values(flair).map(f => Date.now() - f.at < 3000)"
+        p.eval("for (const k in flair) flair[k].at = Date.now() - 9 * 60000; true")
+        for _ in range(2):
+            p.eval(KEY % "w")
+        assert p.eval(state) == [False] * 3
+        p.eval("for (const k in flair) flair[k].at = Date.now() - 11 * 60000; drawWeather(); true")
+        assert p.eval(state) == [False] * 3, "nor under your nose: only as it comes into sight"
+        for _ in range(2):
+            p.eval(KEY % "w")
+        assert p.eval(state) == [True] * 3
+        # no wind, or no tides to hand: nothing to play, and nothing breaks
+        p.eval("out.weather.wind.speed = 0; delete out.weather.tides; for (const k in flair) flair[k].at = Date.now(); drawWeather(); true")
+        assert p.eval("[!!weatherBox.querySelector('.sway'), !!weatherBox.querySelector('.tide'), weatherBox.querySelectorAll('.bars i').length]") == [False, False, 16]
+    finally:
+        p.close()
+
+
+@pytest.mark.parametrize("at", ("left", "bottom"))
+def test_at_midnight_the_countdowns_close_up_and_roll_down_by_one(tmp_path, at):
+    p = show_page(tmp_path, (300, 400), weather=True, countdowns_at=at, weather_size="small", hold=600)
+    texts = "[...weatherBox.querySelectorAll('.cd')].map(c => c.textContent)"
+    spots = "[...weatherBox.querySelectorAll('.cd:not(.gone)')].map(c => { const r = c.getBoundingClientRect(); return [(r.left + r.right) / 2, r.top]; })"
+    into = lambda ms: p.eval(f"(() => {{ rolling.at = Date.now() - {ms}; drawWeather(); weatherBox.getAnimations({{subtree: true}}).forEach(a => a !== sway.anim && a.pause()); return {spots}; }})()")
+    new = [[0, "Sam's birthday"], [16, "Alex & Lee's birthdays"], [31, "Pat's birthday"], [41, "Pancake Day"], [67, "Mother's Day"]]
+    after = ["TodaySam's birthday", "16daysAlex & Lee's birthdays", "31daysPat's birthday", "41daysPancake Day", "67daysMother's Day"]
+    try:
+        p.wait_for("weatherBox.querySelectorAll('.wx.on .cd').length === 5", 5)
+        before = p.eval(spots)
+        p.eval(f"newCountdowns({json.dumps(COUNTDOWNS)}); true")
+        assert p.eval("rolling === null"), "the same list, as every other minute: nothing moves"
+        p.eval(f"newCountdowns({json.dumps(new)}); true")
+        near = lambda a, b: all(abs(x - y) < 1.5 for p_, q in zip(a, b) for x, y in zip(p_, q))
+        # it starts from where they were, New Year's Eve still there and fading, the new one unseen
+        start = into(1)
+        if at == "left":  # a strip is as wide as its words, so it centres itself again
+            assert near(start[:4], before[1:]), (start, before)
+        assert p.eval("[weatherBox.querySelector('.cd.gone .name').textContent, +getComputedStyle(weatherBox.querySelectorAll('.cd:not(.gone)')[4]).opacity]") == ["New Year's Eve", 0]
+        rolls = "[...weatherBox.querySelectorAll('.roll')].map(r => [r.firstChild.textContent, r.lastChild.textContent])"
+        assert p.eval(rolls) == [["Today", "1day"], ["16", "17"], ["31", "32"], ["41", "42"]], "the whole of it when it comes to Today"
+        into(1550)
+        assert p.eval("getComputedStyle(weatherBox.querySelector('.roll .was')).transform") == "matrix(1, 0, 0, 1, 0, 0)", "they close up first, then roll"
+        p.eval("rolling.at = Date.now() - 1500; drawWeather(); true")  # and left to run, it ends as if it had been drawn that way
+        p.wait_for("!weatherBox.querySelector('.roll') && !weatherBox.querySelector('.gone')", 6)
+        assert p.eval(texts) == after
+        end = p.eval(spots)
+        p.eval("rolling = null; drawWeather(); true")
+        assert near(end, p.eval(spots)) and p.eval(texts) == after
+        # nothing to hand halfway through: no error
+        p.eval(f"newCountdowns({json.dumps(COUNTDOWNS)}); out.countdowns = null; drawWeather(); drawWeather(); true")
+        p.eval(f"rolling = null; out.countdowns = {json.dumps(new)}; drawWeather(); true")
+        # out of sight there's nothing to see, so it just changes
+        p.eval(KEY % "w")
+        p.eval(f"newCountdowns({json.dumps(COUNTDOWNS)}); true")
+        assert p.eval("rolling === null") and p.eval("out.countdowns.length") == 5
     finally:
         p.close()
 
@@ -770,6 +851,7 @@ def test_the_clock_ticks_and_the_countdowns_show_with_no_forecast(tmp_path):
         p.wait_for("window.ticked", 5)
         assert p.eval("waits") == [30020], "again as the next minute starts"
         assert p.eval(words % ("time", ".time")) == ["12:00am"] and p.eval(words % ("time", ".date")) == ["Wed, 30 Dec"]
+        p.wait_for("!weatherBox.querySelector('.gone, .roll')", 6)
         assert p.eval(words % ("countdowns", ".cd")) == ["1dayNew Year's Eve"]
         p.eval("out.settings.time_at = 'off'; out.countdowns = null; drawWeather(); true")
         assert p.eval(SHOWN) == [], "nothing to hand, nothing shown"

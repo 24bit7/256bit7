@@ -146,6 +146,7 @@
   #weather .words { font-size: 16px; margin-top: 8px; }
   #weather .bars { display: flex; align-items: flex-end; gap: 3px; height: 64px; border-bottom: 1px solid rgba(255, 255, 255, .45); }
   #weather .bars i { flex: 1; background: #7cc4ff; border-radius: 2px 2px 0 0; box-shadow: 0 0 6px rgba(0, 0, 0, .5); }
+  #weather .bars i { transform-origin: bottom; } #weather .tide circle { transform-box: fill-box; transform-origin: center; }
   #weather .bars i.past { opacity: .35; }
   #weather .bars i.now { background: #fff; }
   #weather .labels { display: flex; justify-content: space-between; font-size: 12px; opacity: .75; margin-top: 4px; }
@@ -186,7 +187,10 @@
   /* In a column the digits are centred as if the am or pm weren't there (Ben); a strip has a part beside it, so there it keeps its room */
   #weather .col .time small { display: inline-block; width: 0; margin-right: -6px; text-align: left; }
   #weather .date { font-size: 20px; margin-top: 8px; white-space: nowrap; }
-  #weather .cds { display: flex; flex-direction: column; gap: 26px; }
+  #weather .cds { position: relative; display: flex; flex-direction: column; gap: 26px; }
+  #weather .cd.gone { position: absolute; }
+  #weather .roll { position: relative; display: inline-block; clip-path: inset(-.08em -.3em); } #weather .roll > span { display: inline-block; }
+  #weather .roll > .was { position: absolute; left: 0; right: 0; top: 0; display: flex; justify-content: center; align-items: baseline; }
   #weather .num { font-size: 48px; font-weight: 300; line-height: 1; color: #7cc4ff; white-space: nowrap; } #weather .num small { color: #fff; }
   #weather .cd .name { font-size: 18px; margin-top: 4px; overflow-wrap: anywhere; }
   #weather .strip .time { font-size: 52px; } #weather .strip .date, #weather .strip .cd { text-align: center; }
@@ -346,7 +350,8 @@ function freshDue() {
   return !mixed || (fx === 'prints' && sinceSwitch >= runLength()) || live.since >= FRESH_EVERY + PRINTS_WAIT;
 }
 function freshPage() {
-  const carry = { shown, fx, count: live.count, weatherOn: out.weatherOn, newsOn: out.newsOn, headline: Math.max(-1, out.headline - 1) };
+  const carry = { shown, fx, count: live.count, weatherOn: out.weatherOn, newsOn: out.newsOn, headline: Math.max(-1, out.headline - 1),
+                  flair: Object.fromEntries(Object.keys(flair).map(k => [k, flair[k].at])) };
   for (;;) {  // a dressed photo is a whole picture, and there's room for about ten million letters: the oldest go first
     try { sessionStorage.setItem(CARRY, JSON.stringify(carry)); break; }
     catch (e) { if (!carry.shown.length) break; carry.shown = carry.shown.slice(1); }
@@ -360,6 +365,7 @@ function carriedOver() {  // true on a fresh page, false when the show has just 
   if (!carry) return false;
   shown = carry.shown; fx = carry.fx; live.count = carry.count;
   out.weatherOn = carry.weatherOn; out.newsOn = carry.newsOn; out.headline = carry.headline;  // the one cut short comes again
+  for (const k in carry.flair || {}) if (flair[k]) flair[k].at = carry.flair[k];  // so a fresh page doesn't play them again
   return true;
 }
 
@@ -599,7 +605,7 @@ function tideCurve(t) {
     return `<text x="${x.toFixed(1)}" y="${up ? top - 7 : foot + 16}" fill="${up ? '#7cc4ff' : '#fff'}" opacity="${h < t.now ? .5 : 1}">${esc(when)}</text>`;
   }).join('');
   const i = Math.max(0, t.levels.findLastIndex(l => l[0] <= t.now)), a = t.levels[i], b = t.levels[i + 1] || a, part = b === a ? 0 : (t.now - a[0]) / (b[0] - a[0]);
-  return `<svg class="tide" viewBox="0 0 ${W} 96"><path d="${line}V${foot}H${P[0][0].toFixed(1)}Z" fill="#7cc4ff" opacity=".22"/><path d="${line}" fill="none" stroke="#7cc4ff" stroke-width="2.5"/>` +
+  return `<svg class="tide" viewBox="0 0 ${W} 96"><g class="wave"><path d="${line}V${foot}H${P[0][0].toFixed(1)}Z" fill="#7cc4ff" opacity=".22"/><path d="${line}" fill="none" stroke="#7cc4ff" stroke-width="2.5"/></g>` +
     `<path d="M${W / 2} ${top}V${foot}" stroke="#fff" stroke-opacity=".35" stroke-dasharray="3 4"/>${words}` +
     `<circle cx="${X(t.now).toFixed(1)}" cy="${Y(a[1] + (b[1] - a[1]) * part).toFixed(1)}" r="5" fill="#fff"/></svg><div class="tidedays"><span>Today</span><span>Tomorrow</span></div>`;
 }
@@ -619,7 +625,80 @@ function weatherParts(w, s) {
   if (w.tides) parts.tides = `<h3>Tides</h3>${tideCurve(w.tides)}`;  // none away from the sea
   return parts;
 }
-// Ben, 29 Dec 2026: "Tue, 29 Dec", and big numbers for the next five dates. Neither needs a forecast.
+// Ben's pick of the ways to bring them to life (31 Dec 2026): the rain bars grow, the needle swings round and settles, and
+// the tide draws itself. Each plays as it comes into sight, and not again for ten minutes, so they stay a treat. A redraw
+// part of the way through, which comes with every photo and every minute, carries on from the same moment.
+const FLAIR_EVERY = 10 * 60000, FLAIR_WAIT = 400;  // the wait is for the column's own fade
+const flair = {
+  rain: { at: 0, seen: false, lasts: 2100, play: el => [...el.querySelectorAll('.bars i')].map((bar, i) =>
+    bar.animate([{ transform: 'scaleY(0)' }, { transform: 'none' }], { delay: FLAIR_WAIT + i * 55, duration: 800, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'backwards' })) },
+  wind: { at: 0, seen: false, lasts: 4100, play: el => {
+    const needle = el.querySelector('.sway'); if (!needle) return [];
+    // a sprung needle let go from rest, most of the way round: it goes about a tenth too far, and settles. `rotate` adds to the wobble's transform
+    const pull = 3.2, damp = .6, w = pull * Math.sqrt(1 - damp * damp), spots = [];
+    for (let t = 0; t < 3.6; t += .04) spots.push({ rotate: (-300 * Math.exp(-damp * pull * t) * (Math.cos(w * t) + damp * pull / w * Math.sin(w * t))).toFixed(2) + 'deg' });
+    return [needle.animate([...spots, { rotate: '0deg' }], { delay: FLAIR_WAIT, duration: 3600, fill: 'backwards' })];
+  } },
+  tides: { at: 0, seen: false, lasts: 3200, play: el => {
+    const reach = x => { const g = Math.min(Math.max(x / 184, 0), 1); return FLAIR_WAIT + 2200 * (g < .5 ? Math.cbrt(g / 4) : 1 - Math.cbrt(2 * (1 - g)) / 2); };  // when the line gets there
+    const dot = el.querySelector('circle');
+    return [el.querySelector('.wave').animate([{ clipPath: 'inset(-10px 100% -10px -4px)' }, { clipPath: 'inset(-10px -4px -10px -4px)' }],
+                                              { delay: FLAIR_WAIT, duration: 2200, easing: 'cubic-bezier(.65, 0, .35, 1)', fill: 'backwards' }),
+      ...[...el.querySelectorAll('text')].map(t => t.animate([{ opacity: 0, offset: 0 }], { delay: reach(+t.getAttribute('x')), duration: 350, fill: 'backwards' })),
+      dot.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.7)', offset: .5 }, { transform: 'none' }], { delay: reach(+dot.getAttribute('cx')), duration: 550, easing: 'ease-out', fill: 'backwards' })];
+  } },
+};
+function flairOn() {  // after every drawing
+  const now = Date.now();
+  for (const [k, f] of Object.entries(flair)) {
+    const el = weatherBox.querySelector(`[data-part=${k}]`), seen = !!el && el.closest('.wx').classList.contains('on');
+    if (seen && !f.seen && Math.abs(now - f.at) >= FLAIR_EVERY) f.at = now;
+    f.seen = seen;
+    const into = now - f.at;
+    if (el && into >= 0 && into < f.lasts) for (const a of f.play(el)) a.currentTime = into;
+  }
+}
+// At midnight the countdowns move on (Ben, 31 Dec 2026): a day that's over fades, the rest close up, their numbers roll
+// down by one, and the next date comes in at the end.
+const ROLL = { fade: 500, move: 900, from: 1600, apart: 140, turn: 700 };
+let rolling = null;  // {at, from: [{n, name, x, y, w, html}]}, the countdowns as they were
+function numberOf(n) { return n ? `${n}<small>day${n === 1 ? '' : 's'}</small>` : 'Today'; }
+function newCountdowns(list) {
+  const was = out.countdowns, box = weatherBox.querySelector('.wx.on .cds');
+  if (box && was && list && list.length && JSON.stringify(was) !== JSON.stringify(list))
+    rolling = { at: Date.now(), from: [...box.querySelectorAll('.cd:not(.gone)')].map((c, i) => ({ n: was[i][0], name: was[i][1], x: c.offsetLeft, y: c.offsetTop, w: c.offsetWidth, html: c.innerHTML })) };
+  out.countdowns = list;
+  drawWeather();
+}
+function rollOn() {  // after every drawing, as flairOn
+  const box = weatherBox.querySelector('.cds'), into = rolling ? Date.now() - rolling.at : 0;
+  if (!rolling || !box || !out.countdowns) return;
+  if (into < 0 || into > ROLL.from + out.countdowns.length * ROLL.apart + ROLL.turn) { rolling = null; return; }
+  const run = (el, frames, delay, duration, easing) => { const a = el.animate(frames, { delay, duration, easing: easing || 'cubic-bezier(.65, 0, .35, 1)', fill: 'both' }); a.currentTime = into; return a; };
+  const left = [...rolling.from];
+  [...box.children].forEach((row, i) => {
+    const [n, name] = out.countdowns[i], at = left.findIndex(o => o.name === name);
+    if (at < 0) { run(row, [{ opacity: 0 }, { opacity: 1 }], ROLL.fade + ROLL.move / 2, 600); return; }
+    const [old] = left.splice(at, 1), x = old.x + old.w / 2 - row.offsetLeft - row.offsetWidth / 2, y = old.y - row.offsetTop;
+    if (x || y) run(row, [{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], ROLL.fade + 100, ROLL.move);
+    if (old.n === n) return;
+    // the digits alone when there are days before and after, or the whole of it when it comes to Today
+    const num = row.querySelector('.num'), digits = old.n && n, roll = document.createElement('span');
+    roll.className = 'roll';
+    roll.innerHTML = `<span>${digits ? n : numberOf(n)}</span><span class="was">${digits ? old.n : numberOf(old.n)}</span>`;
+    if (digits) num.replaceChild(roll, num.firstChild); else num.replaceChildren(roll);
+    const delay = ROLL.from + i * ROLL.apart;
+    run(roll.lastChild, [{ transform: 'none' }, { transform: 'translateY(-115%)' }], delay, ROLL.turn);
+    run(roll.firstChild, [{ transform: 'translateY(115%)' }, { transform: 'none' }], delay, ROLL.turn).onfinish = () => { num.innerHTML = numberOf(n); };
+  });
+  for (const old of left) {
+    const row = document.createElement('div');
+    row.className = 'cd gone'; row.innerHTML = old.html; row.style.cssText = `left: ${old.x}px; top: ${old.y}px; width: ${old.w}px`;
+    box.appendChild(row);
+    run(row, [{ opacity: 1 }, { opacity: 0 }], 0, ROLL.fade, 'ease-in').onfinish = () => row.remove();
+  }
+}
+// Ben, 29 Dec 2026: "Tue, 29 Dec", and big numbers for the next few dates. Neither needs a forecast.
 let rightNow = () => new Date();
 const isOnAt = k => ['left', 'right', 'top', 'bottom'].includes(out.settings[k + '_at']);
 function dateParts() {
@@ -627,14 +706,14 @@ function dateParts() {
   if (isOnAt('time')) parts.time = `<div class="time">${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}<small>${h < 12 ? 'am' : 'pm'}</small></div>` +
     `<div class="date">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]}, ${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}</div>`;
   if (isOnAt('countdowns') && out.countdowns && out.countdowns.length) parts.countdowns = `<div class="cds">${out.countdowns.map(([n, name]) =>
-    `<div class="cd"><div class="num">${n ? `${n}<small>day${n === 1 ? '' : 's'}</small>` : 'Today'}</div><div class="name">${esc(name)}</div></div>`).join('')}</div>`;
+    `<div class="cd"><div class="num">${numberOf(n)}</div><div class="name">${esc(name)}</div></div>`).join('')}</div>`;
   return parts;
 }
 async function tick() {  // as each minute starts: the clock, and at midnight the date and the countdowns
   setTimeout(tick, 60000 - Date.now() % 60000 + 20);
   drawWeather();
   const api = window.pywebview && pywebview.api;
-  if (isOnAt('countdowns') && api && api.countdowns) { out.countdowns = await api.countdowns(); drawWeather(); }
+  if (isOnAt('countdowns') && api && api.countdowns) newCountdowns(await api.countdowns());
 }
 function partsAt(at) { return [...places[at].querySelectorAll('.part')]; }
 function shownAt(at) { return places[at].classList.contains('on'); }
@@ -678,7 +757,7 @@ function drawWeather() {
     places[at].style[at] = columnIn(z) - 120 * (1 - z) + 'px';  // scaled about its middle, so brought back to the edge
     edges[at].style.width = 340 * z + columnIn(z) + 'px';
   }
-  swayOn();
+  swayOn(); flairOn(); if (parts) rollOn();
 }
 function dateFoot() { return parseFloat(getComputedStyle(caption).bottom) || 28; }
 function placeNews() {
