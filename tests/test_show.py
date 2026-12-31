@@ -301,6 +301,7 @@ window.pywebview = { api: {
   settings: async () => ({ effects: ['fade'], hold: 30, backdrop: false, caption: false, source: false }),
   next: async () => { calls.next++; return { src: '__PHOTO__', id: 'p' + calls.next, taken: null, people: [] }; },
   showing: async id => { calls.showing.push(id); return true; },
+  mark: async id => { calls.marked = (calls.marked || []).concat(id); return [true, false, null][calls.marked.length - 1]; },
   quit: async () => { calls.quit++; },
   log: async () => null,
   hide_cursor: async () => null,
@@ -341,6 +342,24 @@ def test_left_and_right_step_through_the_show_and_a_photo_gone_back_to_holds_a_m
         assert p.eval("calls.delays.lastIndexOf(30000) > calls.delays.lastIndexOf(60000)"), "and back to the usual hold"
         p.eval(key % "x")
         p.wait_for("calls.quit === 1", 5)
+
+
+def test_delete_marks_the_photo_on_screen_says_so_and_the_show_goes_on(tmp_path):
+    # Ben, 31 Dec 2026: "I found a photo and selected delete but it exited the screen saver"
+    with fresh_show(tmp_path, "['fade']") as p:
+        delete, words = RIGHT.replace("ArrowRight", "Delete"), "[...document.getElementById('said').childNodes].map(n => n.textContent)"
+        p.eval(RIGHT)
+        p.wait_for("last.id === 'p2'", 5)
+        for want in (["Marked to remove", "Delete again to keep it"], ["Keeping it"], ["Couldn't mark it"]):
+            p.eval("document.getElementById('said').textContent = ''; true")
+            p.eval(delete)
+            p.wait_for("document.getElementById('said').textContent && !marking", 5)
+            assert p.eval(words) == want and p.eval("document.getElementById('said').classList.contains('on')")
+        assert p.eval("[calls.marked, calls.quit, live.on, last.id]") == [["p2", "p2", "p2"], 0, True, "p2"]
+        p.wait_for("!document.getElementById('said').classList.contains('on')", 6)
+        p.eval(RIGHT.replace("Right", "Left"))
+        p.eval(delete)
+        assert p.eval("calls.marked.at(-1)") == "p1", "one gone back to can be marked too"
 
 
 def test_the_page_keeps_twenty_photos_to_step_back_through():

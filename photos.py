@@ -51,7 +51,9 @@ CREATE TABLE IF NOT EXISTS photos (
     gone INTEGER DEFAULT 0,
     faces INTEGER DEFAULT 0,
     turn INTEGER DEFAULT 0,
-    others INTEGER DEFAULT 0
+    others INTEGER DEFAULT 0,
+    marked INTEGER DEFAULT 0,
+    listed INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS photos_shown ON photos(last_shown);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -219,7 +221,7 @@ class Library:
     def _migrate(self):
         """Columns added since an index was first made."""
         have = {r[1] for r in self.db.execute("PRAGMA table_info(photos)")}
-        for column in ("faces", "turn", "others"):
+        for column in ("faces", "turn", "others", "marked", "listed"):
             if column not in have:
                 self._begin()
                 self.db.execute(f"ALTER TABLE photos ADD COLUMN {column} INTEGER DEFAULT 0")
@@ -354,8 +356,9 @@ class Library:
 
     def all(self, rule=None):
         # Android keeps a deleted photo in its bin for a month as .trashed-<stamp>-<name>,
-        # and Amazon's app uploads the bin too (found 26 Nov 2026). Never show those.
-        rows = self.db.execute("SELECT * FROM photos WHERE gone=0 AND name NOT LIKE '.trashed-%'").fetchall()
+        # and Amazon's app uploads the bin too (found 26 Nov 2026). Never show those,
+        # nor the ones marked with Delete in the show (removals.py).
+        rows = self.db.execute("SELECT * FROM photos WHERE gone=0 AND COALESCE(marked, 0)=0 AND name NOT LIKE '.trashed-%'").fetchall()
         photos = [self._photo(r) for r in rows if not skipped(json.loads(r["people"]))]
         if rule:
             photos = [p for p in photos if rule.matches(p)]
@@ -374,6 +377,41 @@ class Library:
             raise
         row = self.db.execute("SELECT turn FROM photos WHERE id=?", (photo_id,)).fetchone()
         return int(row["turn"] or 0) if row else 0
+
+    # -- photos to remove from Amazon (removals.py) -----------------------
+
+    def _write(self, sql, values=()):
+        self._begin()
+        try:
+            changed = self.db.execute(sql, values).rowcount
+            self._commit()
+            return changed
+        except BaseException:
+            self._rollback()
+            raise
+
+    def mark(self, photo_id):
+        """Mark a photo to remove, or take the mark off. True: marked now. False: not. None: no such photo."""
+        row = self.db.execute("SELECT marked FROM photos WHERE id=?", (photo_id,)).fetchone()
+        if row is None:
+            return None
+        self._write("UPDATE photos SET marked=?, listed=0 WHERE id=?", (0 if row["marked"] else int(self._now().timestamp()), photo_id))
+        return not row["marked"]
+
+    def marked(self):
+        """The marked photos, last marked first."""
+        return [self._photo(r) for r in self.db.execute("SELECT * FROM photos WHERE marked>0 AND gone=0 ORDER BY marked DESC, rowid DESC")]
+
+    def marks_listed(self):
+        self._write("UPDATE photos SET listed=1 WHERE marked>0 AND gone=0")
+
+    def settle_marks(self, there):
+        """Take off the marks of photos gone from Amazon, and of those the list had but hasn't now.
+        `there` is the ids in the list, or None when there's no list to go by."""
+        off = [r["id"] for r in self.db.execute("SELECT id, listed, gone FROM photos WHERE marked>0")
+               if r["gone"] or (there is not None and r["listed"] and r["id"] not in there)]
+        for photo_id in off:
+            self._write("UPDATE photos SET marked=0, listed=0 WHERE id=?", (photo_id,))
 
     def with_faces(self):
         return sum(1 for p in self.all() if p.faces)

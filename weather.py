@@ -224,14 +224,15 @@ def turns(times, levels):
 
 def shape_tides(raw, now=None):
     """Today and tomorrow, as the page draws them (Ben, 31 Dec 2026), everything in hours from last
-    midnight: {now: 9.75, levels: [[0, -1.45], ...], turns: [[4.42, "High", "4:25"], ...]}.
+    midnight: {now: 9.75, levels: [[0, -1.45], ...], turns: [[4.42, "High", "04:25"], ...]}.
+    The times are on the 24 hour clock (Ben), so two days of them can't be mistaken.
     None away from the sea. A copy fetched yesterday may stop an hour short of the second midnight."""
     now = now or local_now(raw)
     start = datetime(now.year, now.month, now.day)
     hours = lambda t: (t - start).total_seconds() / 3600
     times, sea = [datetime.fromisoformat(t) for t in raw["hourly"]["time"]], raw["hourly"]["sea_level_height_msl"]
     levels = [[hours(t), v] for t, v in zip(times, sea) if 0 <= hours(t) <= SHOWN_HOURS and v is not None]
-    found = [[round(hours(t), 2), kind, f"{t.hour % 12 or 12}:{t.minute:02d}"] for t, kind in turns(times, sea) if 0 <= hours(t) < SHOWN_HOURS]
+    found = [[round(hours(t), 2), kind, f"{t:%H:%M}"] for t, kind in turns(times, sea) if 0 <= hours(t) < SHOWN_HOURS]
     if len(levels) < SHOWN_HOURS or not found:
         return None
     return {"now": round(hours(now), 2), "levels": levels, "turns": found}

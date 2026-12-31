@@ -38,6 +38,16 @@ def data_folder(home=HOME):
     return Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "256bit7"
 
 
+def documents():
+    """The Documents folder, wherever Windows has it."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as key:
+            return Path(os.path.expandvars(winreg.QueryValueEx(key, "Personal")[0]))
+    except (ImportError, OSError):
+        return Path.home() / "Documents"
+
+
 DATA = data_folder()
 UI = APP / "ui"
 CACHE = DATA / "cache"
@@ -48,6 +58,7 @@ UA = CACHE / "user_agent.txt"
 PROFILE = CACHE / "webview"
 DB = CACHE / "256bit7.db"
 PHOTOS = CACHE / "photos"
+TO_REMOVE = documents() / "Photos to Remove.csv"  # what Delete marked in the show, for Ben to work through (removals.py)
 SHOW_LOG = CACHE / "show.log"
 SIGNIN_LOG = CACHE / "signin.log"
 NOW_SHOWING = CACHE / "now_showing.json"  # the show that's on and its photo, for the listener

@@ -111,6 +111,12 @@
   #caption.on { opacity: 1; }
   .prints #caption { display: none; }
 
+  #said { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 50; padding: 18px 30px; border-radius: 14px;
+    background: rgba(12, 14, 18, .82); box-shadow: 0 8px 30px rgba(0, 0, 0, .5); font-size: 28px; text-align: center; opacity: 0;
+    transition: opacity 250ms ease; pointer-events: none; }
+  #said.on { opacity: 1; }
+  #said small { display: block; margin-top: 6px; font-size: 17px; opacity: .75; }
+
   #bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
     display: flex; gap: 6px; align-items: center; padding: 8px 10px; border-radius: 12px;
     background: var(--bar); backdrop-filter: blur(10px); box-shadow: 0 6px 24px rgba(0, 0, 0, .5);
@@ -237,6 +243,7 @@
 <div id="caption"></div>
 <div id="weather"><div class="wx col left"></div><div class="wx col right"></div><div class="wx strip top"></div><div class="wx strip bottom"></div></div>
 <div id="news"></div>
+<div id="said"></div>
 <div id="help">Keys: 1 to 4 pick the first effects, space pauses, left and right arrows step back and on, B backdrop, C caption, W weather, N news, F full screen</div>
 <div id="bar">
   <button data-fx="fade" class="active">Fade <span class="key">1</span></button>
@@ -465,6 +472,31 @@ async function turnLast() {
     schedule();
   } finally {
     turning = false;
+  }
+}
+
+// Delete marks the photo on screen to remove from Amazon, and again takes the mark off (Ben, 31 Dec 2026). It stays
+// up for its usual time, so there's time to think again, then doesn't come back. Python keeps the list (removals.py).
+const SAID_FOR = 2500;
+let marking = false, saidTimer;
+function say(words, small) {
+  const box = document.getElementById('said');
+  box.textContent = words;
+  if (small) box.appendChild(document.createElement('small')).textContent = small;
+  box.classList.add('on');
+  clearTimeout(saidTimer);
+  saidTimer = setTimeout(() => box.classList.remove('on'), SAID_FOR);
+}
+async function markLast() {
+  if (marking || !last || !last.id) return;
+  marking = true;
+  try {
+    const marked = await pywebview.api.mark(last.id);
+    if (marked) say('Marked to remove', 'Delete again to keep it');
+    else say(marked === false ? 'Keeping it' : "Couldn't mark it");
+    schedule();
+  } finally {
+    marking = false;
   }
 }
 window.onerror = (msg, src, line) => note('error: ' + msg + ' at ' + line);
@@ -1108,12 +1140,13 @@ function togglePause() {
   schedule();
 }
 
-// Live, any input ends the show: a key (but R, which turns the photo, Left and Right, W and N), a click, or the mouse moving more than a nudge.
+// Live, any input ends the show: a key (but R, which turns the photo, Delete, which marks it, Left and Right, W and N), a click, or the mouse moving more than a nudge.
 let moved = 0, lastX = null, lastY = null;
 function quitLive(why) { if (live.on) { live.on = false; clearTimeout(timer); pywebview.api.quit(why || ''); } }
 document.addEventListener('mousedown', () => quitLive('a click'));
 document.addEventListener('keydown', e => {
   if (live.on && e.key.toLowerCase() === 'r') { e.preventDefault(); if (!e.repeat) turnLast(); return; }
+  if (live.on && e.key === 'Delete') { e.preventDefault(); if (!e.repeat) markLast(); return; }
   if (live.on && (e.key.toLowerCase() === 'w' || e.key.toLowerCase() === 'n')) {
     e.preventDefault();
     if (!e.repeat) (e.key.toLowerCase() === 'w' ? toggleWeather : toggleNews)();

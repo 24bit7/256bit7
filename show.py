@@ -23,6 +23,7 @@ import rules as rules_mod
 import settings as settings_mod
 from amazon import AmazonError
 import photos as photos_mod
+import removals
 from photos import Library, Rule
 
 import faces as faces_mod
@@ -479,10 +480,11 @@ class Api:
     window attribute had pywebview serialising the browser until the recursion
     limit)."""
 
-    def __init__(self, feeder, settings, wait=15, note=None, front=None, turn=None, weather=None, news=None, countdowns=None):
+    def __init__(self, feeder, settings, wait=15, note=None, front=None, turn=None, weather=None, news=None, countdowns=None, mark=None):
         self._feeder = feeder
         self._outside = {"weather": weather, "news": news, "countdowns": countdowns}  # weather.Forecast, news.News and occasions.Coming, or None when off
         self._turn = turn  # photo id -> its turn now (turn_photo)
+        self._mark = mark  # photo id -> whether it's marked to remove now (mark_photo)
         self._settings = settings
         self._wait = wait
         self._on_quit = lambda: None
@@ -559,6 +561,17 @@ class Api:
         self._feeder.log(f"turned {photo_id} to {turn} degrees")
         return turn
 
+    def mark(self, photo_id):
+        """Delete in the show: mark the photo on screen to remove from Amazon, or take the mark off.
+        True: marked now. False: not. None if it failed."""
+        try:
+            marked = self._mark(str(photo_id))
+        except Exception as e:
+            self._feeder.log(f"mark failed for {photo_id}: {type(e).__name__}: {e}")
+            return None
+        self._feeder.log(f"{photo_id} {'marked to remove' if marked else 'not marked now'}")
+        return marked
+
     def hide_cursor(self):
         if self._front:
             self._feeder.log(f"in front: {self._front()}")
@@ -583,8 +596,9 @@ class Api:
         self._feeder.log(f"page: {msg}")
 
 
-def refresh_in_background(db, photos_dir, open_amazon, log=None):
-    """Bring the index up to date on its own connection, so the show isn't held up."""
+def refresh_in_background(db, photos_dir, open_amazon, log=None, names=None, to_remove=None):
+    """Bring the index up to date on its own connection, so the show isn't held up, and then the
+    list of photos to remove (removals.py)."""
     def work():
         lib = Library(db, photos_dir)
         try:
@@ -596,6 +610,11 @@ def refresh_in_background(db, photos_dir, open_amazon, log=None):
         except Exception as e:
             if log:
                 log(f"refresh skipped: {e}")
+        try:
+            removals.tidy(lib, to_remove or paths.TO_REMOVE, names, log)
+        except Exception as e:
+            if log:
+                log(f"to remove: {type(e).__name__}: {e}")
         finally:
             lib.close()
     threading.Thread(target=work, daemon=True).start()
@@ -622,6 +641,15 @@ def turn_photo(db, photos_dir, photo_id):
     lib = Library(db, photos_dir)
     try:
         return lib.turn(photo_id)
+    finally:
+        lib.close()
+
+
+def mark_photo(db, photos_dir, photo_id, names=None, log=None, to_remove=None):
+    """Delete for one photo, on a connection of its own, as turn_photo."""
+    lib = Library(db, photos_dir)
+    try:
+        return removals.mark(lib, to_remove or paths.TO_REMOVE, photo_id, names, log)
     finally:
         lib.close()
 
@@ -715,11 +743,12 @@ def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=N
     except OSError:
         pass
     feeder.start()
-    refresh_in_background(db, photos_dir, open_amazon, log)
+    names = settings.get("sources") or {}
+    refresh_in_background(db, photos_dir, open_amazon, log, names)
     forecast, headlines = outside(settings, log)
     api = Api(feeder, settings, note=lambda item: note_showing(now_path, what, item), front=to_front if voice else None,
               turn=lambda photo_id: turn_photo(db, photos_dir, photo_id), weather=forecast, news=headlines,
-              countdowns=countdowns(settings, birthdays))
+              countdowns=countdowns(settings, birthdays), mark=lambda photo_id: mark_photo(db, photos_dir, photo_id, names, log))
     window = webview.create_window("256bit7", file_url(PAGE), js_api=api, fullscreen=fullscreen,
                                    frameless=True, background_color="#000000")
     api._on_quit = window.destroy

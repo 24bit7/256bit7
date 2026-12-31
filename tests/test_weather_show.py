@@ -230,8 +230,8 @@ addEventListener('load', () => dispatchEvent(new Event('pywebviewready')));
 COUNTDOWNS = [[0, "New Year's Eve"], [1, "Sam's birthday"], [17, "Alex & Lee's birthdays"], [32, "Pat's birthday"], [42, "Pancake Day"]]
 # high water at 1:30 and every 12.4 hours, at noon: today and tomorrow (weather.shape_tides)
 TIDES = {"now": 12, "levels": [[h, round(2.5 * math.cos(2 * math.pi * (h - 1.5) / 12.4), 2)] for h in range(49)],
-         "turns": [[1.5, "High", "1:30"], [7.7, "Low", "7:42"], [13.9, "High", "1:54"], [20.1, "Low", "8:06"], [26.3, "High", "2:18"],
-                   [32.5, "Low", "8:30"], [38.7, "High", "2:42"], [44.9, "Low", "8:54"]]}
+         "turns": [[1.5, "High", "01:30"], [7.7, "Low", "07:42"], [13.9, "High", "13:54"], [20.1, "Low", "20:06"], [26.3, "High", "02:18"],
+                   [32.5, "Low", "08:30"], [38.7, "High", "14:42"], [44.9, "Low", "20:54"]]}
 
 
 def everywhere(at):
@@ -344,7 +344,7 @@ def test_each_part_goes_in_its_own_place_with_its_own_background(tmp_path):
         assert p.eval("Object.keys(edges).filter(at => edges[at].classList.contains('on'))") == ["right"], "a fade only where a part has one"
         assert p.eval("weatherBox.querySelectorAll('.part.panel').length") == 2
         assert p.eval("getComputedStyle(weatherBox.querySelector('[data-part=rain]')).backgroundColor") == "rgba(0, 0, 0, 0)"
-        assert p.eval("weatherBox.querySelector('[data-part=tides]').textContent") == "Tides1:307:421:548:062:188:302:428:54TodayTomorrow"
+        assert p.eval("weatherBox.querySelector('[data-part=tides]').textContent") == "Tides01:3007:4213:5420:0602:1808:3014:4220:54TodayTomorrow"
         p.eval(KEY % "w")
         assert p.eval(SHOWN) == [] and p.eval("document.querySelectorAll('#edges .on').length") == 0, "W takes the fades too"
         p.eval(KEY % "w")
@@ -440,9 +440,9 @@ def test_the_tides_are_one_curve_for_today_and_tomorrow_with_a_dot_for_now(tmp_p
         texts = """[...weatherBox.querySelectorAll('.tide text')].map(t => { const r = t.getBoundingClientRect(), c = weatherBox.querySelector('.tide').getBoundingClientRect();
                    return [t.textContent, +t.getAttribute('opacity'), r.left - c.left, r.right - c.left, r.top - c.top]; })"""
         got = p.eval(texts)
-        assert [t[0] for t in got if t[1] < 1] == ["1:30", "7:42"], "the ones gone by are dimmed"
+        assert [t[0] for t in got if t[1] < 1] == ["01:30", "07:42"], "the ones gone by are dimmed"
         highs, lows = [t for t in got if t[4] < 20], [t for t in got if t[4] > 60]
-        assert [t[0] for t in highs] == ["1:30", "1:54", "2:18", "2:42"] and [t[0] for t in lows] == ["7:42", "8:06", "8:30", "8:54"]
+        assert [t[0] for t in highs] == ["01:30", "13:54", "02:18", "14:42"] and [t[0] for t in lows] == ["07:42", "20:06", "08:30", "20:54"]
         for row in (highs, lows):
             assert all(a[3] < b[2] for a, b in zip(row, row[1:])), "no two times touch"
             assert row[0][2] >= -1 and row[-1][3] <= 185, "and none runs off the end"
@@ -455,9 +455,9 @@ def test_the_tides_are_one_curve_for_today_and_tomorrow_with_a_dot_for_now(tmp_p
         x, y = p.eval(dot)
         assert abs(x - 77.05) < .5 and y > 74, "low water, just after eight"
         # tides that come close together, as some seas have, and right on the ends: no times on top of each other
-        p.eval("""out.weather.tides.turns = [[0, 'High', '12:00'], [3.5, 'Low', '3:30'], [7, 'High', '7:00'], [15, 'Low', '3:00'], [47.9, 'High', '11:54']]; drawWeather(); true""")
+        p.eval("""out.weather.tides.turns = [[0, 'High', '00:00'], [3.5, 'Low', '03:30'], [7, 'High', '07:00'], [15, 'Low', '15:00'], [47.9, 'High', '23:54']]; drawWeather(); true""")
         got = p.eval(texts)
-        assert [t[0] for t in got] == ["12:00", "3:30", "3:00", "11:54"] and got[0][2] >= -2 and got[-1][3] <= 186
+        assert [t[0] for t in got] == ["00:00", "03:30", "15:00", "23:54"] and got[0][2] >= -2 and got[-1][3] <= 186
     finally:
         p.close()
 

@@ -141,7 +141,8 @@ def test_today_and_tomorrows_tides_come_from_the_hourly_levels():
     want = [(1.5, "High"), (7.7, "Low"), (13.9, "High"), (20.1, "Low"), (26.3, "High"), (32.5, "Low"), (38.7, "High"), (44.9, "Low")]
     assert [k for _, k, _ in got["turns"]] == [k for _, k in want]
     assert all(abs(h - w) < .1 for (h, _, _), (w, _) in zip(got["turns"], want))
-    assert got["turns"][2][2] in ("1:52", "1:53", "1:54", "1:55", "1:56"), "a clock time, afternoon or not"
+    assert got["turns"][2][2] in ("13:52", "13:53", "13:54", "13:55", "13:56"), "on the 24 hour clock (Ben, 31 Dec 2026)"
+    assert got["turns"][0][2].startswith("01:")
     assert got["now"] == 12.33 and [h for h, _ in got["levels"]] == list(range(49)), "from last midnight to the end of tomorrow"
     # midnight goes by: tomorrow is today, and its first tide is where today's fifth was
     after = weather.shape_tides(raw, NOON.replace(day=NOON.day + 1, hour=0, minute=5))

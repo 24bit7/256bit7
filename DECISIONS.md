@@ -87,6 +87,10 @@ Prints in a mix: it needs about thirty photos to fill its table and only spreads
 - **Mother's Day and Father's Day join the dates,** the UK's: three weeks before Easter, and the third Sunday in June.
 - **Dates of your own** (Ben: "in case someone from New Zealand ever wants to use the app"), in a Dates card under Birthdays and the same in every profile. Each comes round every year, on a day or on a weekday that moves: New Zealand's Mother's Day is the second Sunday in May, so a day and a month alone wouldn't have done. The dates the app knows are each a click to leave out, since the bank holidays and Guy Fawkes mean little elsewhere, and one of your own with the same name takes its place. A list of dates for each country was ruled out: a lot to keep right for nobody yet.
 
+- **Tide times on the 24 hour clock** (Ben): with two days in one curve, 4:25 could be read either way.
+- **Delete marks a photo to remove, and a CSV lists them** (Ben). 256bit7 reads from Amazon and never writes, so it keeps a list for Ben to work through, `Photos to Remove.csv` in Documents, instead of deleting or making an album. A marked photo stays out of the show, Delete again or deleting its row puts it back, and it leaves the list once it's gone from Amazon. The marks live in the index, so a list open in Excel, moved or spoilt loses nothing.
+- **The link in the list is a guess** at Amazon's address for one photo, not yet tried by a signed-in person. The date and file name find a photo without it.
+
 ## 30 Dec 2026: a new order each time round (Ben)
 
 - **The show had become a fixed loop** (Ben: "The same photos keep coming again ... Jo mentioned it and the kids mentioned it"). Photos shown in the last three days came back longest ago first. That was fine when the show ran for an hour or two, but it now gets through the whole library several times a day, so everything had been seen in three days and it played the same photos in the same order, for ever.
