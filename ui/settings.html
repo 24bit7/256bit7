@@ -104,6 +104,11 @@
   .today b { color: var(--text); font-weight: 500; }
   .bday .num, .rule .num { width: 42px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: #1b1d22; color: var(--text); text-align: center; font: inherit; font-size: 13px; }
   .bday select, .rule select, .rule input.tags { background: #1b1d22; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 13px; }
+  #datesKnown { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; }
+  .own { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
+  .own select, .own input { background: #1b1d22; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font: inherit; }
+  .own .oname { flex: 1; min-width: 130px; } .own .num { width: 42px; } .own .hide { display: none; }
+  #countdownsMany { font: inherit; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line); background: #1b1d22; color: var(--text); }
   .rule { padding: 10px 0; }
   .rule + .rule { border-top: 1px solid var(--line); }
   .rule .head { display: flex; align-items: center; gap: 10px; cursor: pointer; }
@@ -208,6 +213,7 @@
         <div class="row"><span class="lbl">Each day</span><span class="seg" id="weatherDays"><button data-days="highs_lows">Highs and lows</button><button data-days="highs" class="on">Highs only</button></span></div>
         <div class="tvbox"><div class="tv" id="weatherTv"><span class="photo"></span><span class="at top"></span><span class="at bottom"></span><span class="at left"></span><span class="at right"></span></div>
         <div class="parts" id="weatherParts"></div></div>
+        <div class="row"><span class="lbl">How many countdowns<small>The next few, soonest first. Choose the dates, or add your own, under Dates.</small></span><select id="countdownsMany" aria-label="How many countdowns"></select></div>
         <div class="row"><span class="lbl">Size<small>Small fits on the left or right of an ordinary landscape photo. Medium and Large need a narrower one.</small></span><span class="seg" id="weatherSize"><button data-size="small">Small</button><button data-size="medium">Medium</button><button data-size="large" class="on">Large</button></span></div>
         <div class="row"><span class="lbl">When a photo is in the way<small>For left and right, which sit beside the photo. Top and bottom always sit over it.</small></span><span class="seg" id="weatherOver"><button data-over="hide" class="on">Hide</button><button data-over="show">Show over it</button></span></div>
       </div>
@@ -235,6 +241,14 @@
     <p class="today" id="today"></p>
     <div class="card" id="birthdays"></div>
     <p class="note">On a birthday the show is that person's photos from any year. Week is three days either side. Two people on one day share it. A row with no date does nothing. Everyone you've named in Amazon Photos is listed.</p>
+
+    <h2>Dates <span class="tag">every profile</span></h2>
+    <div class="card">
+      <div id="datesKnown"></div>
+      <div id="datesOwn"></div>
+      <div class="add-rule" id="addDate">+ Add Date</div>
+    </div>
+    <p class="note">For the countdowns, along with the birthdays. Click a date to leave it out or put it back. Your own come round every year. One with the same name as a date above takes its place, so in New Zealand add Mother's Day as the second Sunday in May. A row with no name or no day does nothing.</p>
 
     <h2>Rules</h2>
     <div class="card">
@@ -341,12 +355,12 @@ function setShow(v) { document.querySelectorAll('#show button').forEach(b => b.c
 function getShow() { const b = $('#show button.on'); return b ? b.dataset.show : 'everything'; }
 
 // ---- Profiles (Ben, 27 Nov 2026): the page edits one at a time; the rest wait in `profiles`
-const SHARED = ['sources', 'birthdays', 'text_size', 'town', 'place', 'units', 'news_skips'];
+const SHARED = ['sources', 'birthdays', 'text_size', 'town', 'place', 'units', 'news_skips', 'dates', 'dates_off'];
 let profiles = {}, everyday = 'Home', current = 'Home';
 function profileValue() { const v = flatValues(), out = {}; for (const k in v) if (!SHARED.includes(k)) out[k] = v[k]; return out; }
 function values() {
   const v = flatValues();
-  return { sources: v.sources, birthdays: v.birthdays, text_size: v.text_size, town: v.town, place: v.place, units: v.units, news_skips: v.news_skips,
+  return { sources: v.sources, birthdays: v.birthdays, text_size: v.text_size, town: v.town, place: v.place, units: v.units, news_skips: v.news_skips, dates: v.dates, dates_off: v.dates_off,
            profiles: Object.assign({}, profiles, { [current]: profileValue() }), everyday, current };
 }
 function keep() { profiles[current] = profileValue(); }
@@ -413,7 +427,8 @@ function flatValues() {
            weather_size: segValue('#weatherSize', 'size'), news_size: segValue('#newsSize', 'size'),
            news: isOn($('[data-switch=news]')), news_from: newsFromValue(), news_at: segValue('#newsAt', 'at'),
            news_shade: segValue('#newsShade', 'shade'), news_skips: skipsValue(), borders: isOn($('[data-switch=borders]')),
-           town: $('#town').value.trim(), place: town.place, units: town.units };
+           town: $('#town').value.trim(), place: town.place, units: town.units,
+           countdowns_many: Number($('#countdownsMany').value) || 6, ...datesValue() };
 }
 
 function fill(settings) {
@@ -434,6 +449,7 @@ function fill(settings) {
   setSeg('#weatherOver', 'over', settings.weather_over ? 'show' : 'hide');
   setSeg('#weatherSize', 'size', settings.weather_size || 'large');
   setWeatherParts(settings);
+  $('#countdownsMany').value = settings.countdowns_many || 6;
   setSeg('#newsAt', 'at', settings.news_at || 'bottom');
   setSeg('#newsSize', 'size', settings.news_size || 'large');
   setNewsFrom(settings.news_from);
@@ -493,7 +509,7 @@ for (const [box, key] of [['#weatherDays', 'days'], ['#weatherOver', 'over'], ['
 const WEATHER_PARTS = [['time', 'Time and date', '', 'Time'], ['now', 'Now', '', 'Now'], ['days', 'Five days', '', 'Days'], ['rain', 'Chance of rain', 'Today, hour by hour.', 'Rain'],
                        ['wind', 'Wind', 'How strong, and where it blows from.', 'Wind'],
                        ['tides', 'Tides', 'Today and tomorrow. Near the sea only.', 'Tides'],
-                       ['countdowns', 'Countdowns', 'Days to the next five: birthdays, bank holidays, Halloween, Christmas and so on.', 'Dates']];
+                       ['countdowns', 'Countdowns', 'Days to the next birthdays, bank holidays, Halloween, Christmas and so on.', 'Dates']];
 const PART_AT = [['off', 'Off'], ['left', 'Left'], ['right', 'Right'], ['top', 'Top'], ['bottom', 'Bottom']];
 const PART_BACK = [['fade', 'Fade'], ['panel', 'Panel'], ['none', 'None']];
 function partSelect(id, options, label) {
@@ -593,6 +609,38 @@ function fillBirthdays(settings) {
     row.querySelector('.day').onchange = todayLine; row.querySelector('.month').onchange = todayLine;
     box.appendChild(row);
   }
+}
+// ---- Dates (Ben, 31 Dec 2026): the ones the app knows, as occasions.NAMES, each a click to leave out, and your own
+const DATES = ["Pancake Day", "Mother's Day", "Easter", "May bank holiday", "Spring bank holiday", "Father's Day", "August bank holiday", "Halloween", "Guy Fawkes", "Christmas", "New Year's Eve"];
+const NTHS = [['day', 'On the'], ['1', 'First'], ['2', 'Second'], ['3', 'Third'], ['4', 'Fourth'], ['-1', 'Last']];
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+$('#countdownsMany').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option>${n}</option>`).join('');
+$('#countdownsMany').value = '6';
+$('#datesKnown').innerHTML = DATES.map(n => `<span class="chip on" data-date="${n}">${n}</span>`).join('');
+document.querySelectorAll('#datesKnown .chip').forEach(c => c.onclick = () => c.classList.toggle('on'));
+function addDate(d) {
+  const row = document.createElement('div'); row.className = 'own';
+  row.innerHTML = `<input class="oname" maxlength="40" placeholder="Name"><select class="nth" aria-label="Which">${NTHS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>` +
+    `<input class="num day" inputmode="numeric" placeholder="day"><select class="weekday" aria-label="Weekday">${WEEKDAYS.map((w, i) => `<option value="${i}">${w}</option>`).join('')}</select>` +
+    `<span>of</span>${monthSelect(d.month || 1)}<span class="x" title="Delete">✕</span>`;
+  const q = c => row.querySelector(c), show = () => { const fixed = q('.nth').value === 'day'; q('.day').classList.toggle('hide', !fixed); q('.weekday').classList.toggle('hide', fixed); };
+  q('.oname').value = d.name || ''; q('.nth').value = String(d.nth || 'day'); q('.day').value = d.day || ''; q('.weekday').value = String(d.weekday === undefined ? 6 : d.weekday);
+  q('.nth').onchange = show; q('.x').onclick = () => row.remove(); show();
+  $('#datesOwn').appendChild(row); return row;
+}
+$('#addDate').onclick = () => addDate({}).querySelector('.oname').focus();
+function fillDates(settings) {
+  document.querySelectorAll('#datesKnown .chip').forEach(c => c.classList.toggle('on', !(settings.dates_off || []).includes(c.dataset.date)));
+  $('#datesOwn').innerHTML = ''; (settings.dates || []).forEach(addDate);
+}
+function datesValue() {
+  const dates = [];
+  document.querySelectorAll('#datesOwn .own').forEach(row => {
+    const v = c => row.querySelector(c).value.trim(), name = v('.oname'), month = Number(v('.month'));
+    if (name && v('.nth') !== 'day') dates.push({ name, month, nth: Number(v('.nth')), weekday: Number(v('.weekday')) });
+    else if (name && Number(v('.day'))) dates.push({ name, month, day: Number(v('.day')) });
+  });
+  return { dates, dates_off: [...document.querySelectorAll('#datesKnown .chip:not(.on)')].map(c => c.dataset.date) };
 }
 function birthdaysValue() {
   const out = {};
@@ -867,7 +915,7 @@ async function startLive() {
   showStatus(r.status);
   fillSources(r.settings, r.status);
   names = r.status.names || []; tagNames = r.status.tag_names || []; rulesData = profiles[current].rules || []; ruleCounts = r.status.rule_counts || [];
-  fillBirthdays(r.settings); fillRules(); fillTown(r.settings); fillSkips(r.settings); $('#today').textContent = r.status.today || '';
+  fillBirthdays(r.settings); fillRules(); fillTown(r.settings); fillSkips(r.settings); fillDates(r.settings); $('#today').textContent = r.status.today || '';
   wireVoice(r.voice); showAsked(r.asked); wirePhones();
   document.querySelectorAll('#show button').forEach(b => b.addEventListener('click', todayLine));
   $('#refreshBtn').onclick = () => { $('#refreshBtn').disabled = true; msg.textContent = 'Checking with Amazon. If it asks, sign in in the window that opened.'; pywebview.api.sign_in(); };

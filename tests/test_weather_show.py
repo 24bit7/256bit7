@@ -733,7 +733,11 @@ def test_the_time_and_the_countdowns_are_off_to_start_with_and_need_no_town(tmp_
     assert show.countdowns(clean_flat({}), []) is None and show.countdowns({**s, "weather": False}, []) is None
     dates = show.countdowns(s, [Birthday("Sam", 1, 7)])
     api = Api(Feeder(None, lambda: None), {}, countdowns=dates)
-    assert len(api.countdowns()) == 5 and [b.name for b in dates.birthdays] == ["Sam"]
+    assert len(api.countdowns()) == 6 and len(show.countdowns({**s, "countdowns_many": 3}, []).now()) == 3
+    ours = clean_flat({**s, "countdowns_many": 99, "dates": [{"name": "Our day", "month": 5, "nth": 2, "weekday": 6}], "dates_off": ["Easter"]})
+    dates8 = show.countdowns(ours, [])
+    assert ours["countdowns_many"] == 8 and dates8.own == [{"name": "Our day", "month": 5, "nth": 2, "weekday": 6}] and dates8.off == ["Easter"]
+    assert [b.name for b in dates.birthdays] == ["Sam"]
     assert Api(Feeder(None, lambda: None), {}).countdowns() is None
     off = {f"{k}_at": "off" for k in settings_mod.WEATHER_PARTS}
     assert show.outside({**s, **off, "place": HOVE}, weather_path=tmp_path / "w.json", news_path=tmp_path / "n.json")[0] is None, \
@@ -775,7 +779,7 @@ def test_the_clock_ticks_and_the_countdowns_show_with_no_forecast(tmp_path):
 
 @pytest.mark.parametrize("band", (False, True))
 def test_both_columns_fit_beside_a_landscape_photo_at_the_tvs_size(tmp_path, band):
-    # Ben's own layout: everything on the right, five countdowns on the left above the photo's date
+    # Ben's own layout: everything on the right, the countdowns on the left above the photo's date, eight at the most
     item = {"taken": "2022-09-28T12:00:00Z", **({"border": "christmas"} if band else {})}
     p = show_page(tmp_path, (400, 300), item=item, **everywhere("right"), time_at="right", wind_at="right", tides_at="right", countdowns_at="left",
                   weather_size="small", weather_days="highs_lows", caption=True, borders=band)
@@ -784,6 +788,8 @@ def test_both_columns_fit_beside_a_landscape_photo_at_the_tvs_size(tmp_path, ban
         at_the_tvs_size(p)
         edge_ = 31 if band else 0
         assert p.eval(SHOWN) == ["left", "right"]
+        p.eval("out.countdowns = [...out.countdowns, [71, \"Bartholomew's birthday\"], [87, 'Easter'], [123, 'May bank holiday']]; drawWeather(); true")
+        assert p.eval("places.left.querySelectorAll('.cd').length") == 8
         left, right = p.eval(RECT % "places.left.querySelector('.in')"), p.eval(RECT % "places.right.querySelector('.in')")
         assert right[1] >= edge_ and right[3] <= 720 - edge_, "the full column"
         assert left[1] >= edge_ and left[3] <= p.eval(RECT % "caption")[1], "the countdowns stop above the date"
@@ -830,3 +836,27 @@ def test_settings_places_the_time_and_the_countdowns(settings_page):
     assert clean_flat(v) == {**clean_flat({}), **v}, "kept by settings.py"
     assert p.eval("[...document.querySelectorAll('#weatherTv .right b')].map(b => b.textContent)") == ["Time", "Now", "Days", "Rain"]
     assert p.eval("document.querySelector('#weatherTv .left b').textContent") == "Dates"
+
+
+def test_settings_picks_how_many_countdowns_and_which_dates(settings_page):
+    import occasions
+    p = settings_page
+    p.eval(f"fill({json.dumps(settings_mod.flat(settings_mod.DEFAULTS))}); fillTown({{}}); fillDates({{}}); true")
+    assert p.eval("DATES") == list(occasions.NAMES), "the page and occasions.py agree"
+    assert p.eval("flatValues().countdowns_many") == 6 and p.eval("[...document.querySelectorAll('#countdownsMany option')].map(o => +o.value)") == list(range(1, 9))
+    p.eval("""document.getElementById('countdownsMany').value = '8'; document.querySelector('[data-date="Guy Fawkes"]').click();
+              const own = (o) => { document.getElementById('addDate').click(); const r = [...document.querySelectorAll('.own')].pop();
+                for (const c in o) { const x = r.querySelector('.' + c); x.value = o[c]; x.dispatchEvent(new Event('change')); } return r; };
+              own({ oname: "Mother's Day", nth: '2', month: '5' }); own({ oname: 'Waitangi Day', day: '6', month: '2' }); own({ oname: 'No day' }); own({ day: '3' });
+              own({ oname: 'Gone', day: '3' }).querySelector('.x').click(); true""")
+    seen = "[...document.querySelectorAll('.own')].slice(0, 2).map(r => ['.day', '.weekday'].map(c => getComputedStyle(r.querySelector(c)).display !== 'none'))"
+    assert p.eval(seen) == [[False, True], [True, False]], "a day, or a weekday, never both"
+    v = p.eval("values()")
+    want = [{"name": "Mother's Day", "month": 5, "nth": 2, "weekday": 6}, {"name": "Waitangi Day", "month": 2, "day": 6}]
+    assert v["dates"] == want and v["dates_off"] == ["Guy Fawkes"], "shared, as birthdays are"
+    home = v["profiles"][v["current"]]
+    assert home["countdowns_many"] == 8 and not {"dates", "dates_off"} & set(home)
+    kept = settings_mod.clean(v)
+    assert kept["dates"] == want and kept["dates_off"] == ["Guy Fawkes"] and settings_mod.flat(kept)["countdowns_many"] == 8
+    p.eval(f"fillDates({json.dumps(kept)}); true")
+    assert p.eval("[datesValue().dates, datesValue().dates_off]") == [want, ["Guy Fawkes"]], "and back again"

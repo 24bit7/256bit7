@@ -546,7 +546,7 @@ class Api:
         return self._from_outside("news")
 
     def countdowns(self):
-        """[[days to go, name]] for the next five dates, or None when they're off (occasions.py)."""
+        """[[days to go, name]] for the next few dates, or None when they're off (occasions.py)."""
         return self._from_outside("countdowns")
 
     def turn(self, photo_id):
@@ -676,7 +676,10 @@ def outside(settings, log=None, weather_path=None, news_path=None):
 def countdowns(settings, birthdays):
     """The next dates for a show, as the profile asks, or None. Nothing is fetched, so no town is needed."""
     import occasions
-    return occasions.Coming(birthdays) if settings.get("weather") and settings.get("countdowns_at", "off") != "off" else None
+    if not settings.get("weather") or settings.get("countdowns_at", "off") == "off":
+        return None
+    return occasions.Coming(birthdays, how_many=settings.get("countdowns_many", occasions.HOW_MANY),
+                            own=settings.get("dates", ()), off=settings.get("dates_off", ()))
 
 
 def run(settings, db, photos_dir, open_amazon, rule=None, fullscreen=True, log=None, profile=None,

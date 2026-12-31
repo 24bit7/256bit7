@@ -31,6 +31,8 @@ Each part of the weather (WEATHER_PARTS) has its own place and background since 
 and `now_back` and so on. `weather_over` keeps the sides on over a photo that's in the way. A file
 with the one `weather_at` and `rain_chart` from before has them carried over. The time and date, and the
 countdowns (DATE_PARTS, Ben, 29 Dec 2026, occasions.py), are placed the same way, both off by default.
+`countdowns_many` is how many show, one to eight (Ben, 31 Dec 2026). `dates` and `dates_off` are shared, as
+birthdays are: dates of your own, and the ones the app knows that you'd rather leave out (occasions.py).
 `news_skips` {source: words} is shared: the words are about the source, not who's watching (news.py).
 `borders` (Ben, 25 Dec 2026, off by default, per profile) draws a rule's or a birthday's border
 round the screen (rules.BORDERS).
@@ -40,6 +42,7 @@ import json
 from pathlib import Path
 
 import news as news_mod
+import occasions as occasions_mod
 import rules as rules_mod
 
 EFFECTS = ("fade", "slide", "drift", "prints", "wipe", "split", "clock", "zoom", "cube", "flip", "doors", "blinds", "checkerboard")
@@ -51,6 +54,7 @@ FLAT_DEFAULTS = {"effects": list(EFFECTS), "hold": 8, "backdrop": True, "caption
             "now_at": "right", "days_at": "right", "rain_at": "right", "wind_at": "off", "tides_at": "off",
             "now_back": "fade", "days_back": "fade", "rain_back": "fade", "wind_back": "fade", "tides_back": "fade",
             "time_at": "off", "countdowns_at": "off", "time_back": "fade", "countdowns_back": "fade",
+            "countdowns_many": occasions_mod.HOW_MANY, "dates": [], "dates_off": [],
             "news": True, "news_from": [news_mod.DEFAULT], "news_at": "bottom", "news_shade": "fade", "news_size": "large",
             "news_skips": news_mod.SKIP_DEFAULTS, "borders": False, "town": "", "place": None, "units": ""}
 SHOW_NAMES = {"everything": "Everything", "people": "People", "people_and_scenery": "People and scenery"}
@@ -68,7 +72,7 @@ NEWS_SHADE = ("fade", "band", "none")
 SKIP_MAX, WORD_MAX = 30, 40  # news_skips: how many words a source has, and how long each
 UNITS = ("", "celsius", "fahrenheit")  # "": from the town's country (weather.units_for)
 TOWN_MAX = 80
-SHARED = ("sources", "birthdays", "text_size", "town", "place", "units", "news_skips")  # one house, one town
+SHARED = ("sources", "birthdays", "text_size", "town", "place", "units", "news_skips", "dates", "dates_off")  # one house, one town
 PROFILE_KEYS = tuple(k for k in FLAT_DEFAULTS if k not in SHARED)
 FIRST_PROFILE = "Home"
 FIRST_SEEDED = ("Christmas", "Halloween", "Guy Fawkes Night", "Easter weekend")  # the pre-built rules before April Fools
@@ -143,7 +147,7 @@ def clean_flat(raw):
         for k in ("backdrop", "caption", "source", "on_this_day", "weather", "weather_over", "news", "borders"):
             if k in raw:
                 s[k] = bool(raw[k])
-        for k in ("otd_every", "otd_linger"):
+        for k in ("otd_every", "otd_linger", "countdowns_many"):
             try:
                 s[k] = int(raw.get(k, s[k]))
             except (TypeError, ValueError):
@@ -153,6 +157,7 @@ def clean_flat(raw):
         if isinstance(raw.get("birthdays"), dict):
             s["birthdays"] = {b.name: {"month": b.month, "day": b.day, "week": b.week}
                               for b in rules_mod.birthdays_from_dict(raw["birthdays"])}
+        s["dates"], s["dates_off"] = occasions_mod.own_from(raw.get("dates")), occasions_mod.off_from(raw.get("dates_off"))
         if isinstance(raw.get("rules"), list):  # a list, even empty: the pre-built ones were seeded and may have been deleted
             kept = [rules_mod.rule_from_dict(d) for d in raw["rules"] if isinstance(d, dict)]
             s["rules"] = [rules_mod.rule_to_dict(r) for r in kept if r]
@@ -187,6 +192,7 @@ def clean_flat(raw):
     s["hold"] = max(HOLD_MIN, min(HOLD_MAX, s["hold"]))
     s["otd_linger"] = max(HOLD_MIN, min(HOLD_MAX, s["otd_linger"]))
     s["otd_every"] = max(EVERY_MIN, min(EVERY_MAX, s["otd_every"]))
+    s["countdowns_many"] = max(occasions_mod.MANY_MIN, min(occasions_mod.MANY_MAX, s["countdowns_many"]))
     s["text_size"] = max(TEXT_MIN, min(TEXT_MAX, s["text_size"]))
     return s
 
